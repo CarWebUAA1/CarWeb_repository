@@ -33,6 +33,7 @@ const PHOTOS_DIR = await vi.hoisted(async () => {
 
 import { pool } from "../src/conf/dbConnection.js";
 import { MySqlTradeRepository } from "../src/repositories/trade.repository.js";
+import { releaseExpiredReservations } from "../src/jobs/reservationExpiry.job.js";
 import { AppRoutes } from "../src/routes/index.js";
 import { Server } from "../src/server.js";
 import { flushMailQueue, LogMailer, setMailer, type MailMessage } from "../src/services/mailer.js";
@@ -545,6 +546,66 @@ describe.skipIf(!dbReady)("Flow 4 on MySQL (carweb_test)", () => {
       expect(res.body).toMatchObject({ tradeType: "Sale", estimatedPrice: 208_250, price: null, paymentMethod: null });
       expect(res.body.breakdown).toMatchObject({ isEstimate: true, finalPrice: 208_250 });
       expect(res.body.documents).toHaveLength(5);
+    });
+  });
+
+  describe("the 72-hour job", () => {
+    /** A purchase request whose 72 hours ended an hour ago. */
+    async function expiredPurchase() {
+      const [slot] = await freeSlots(1);
+      const res = await request(app).post("/api/v1/purchase-requests").send(purchaseBody({ appointmentDatetime: slot }));
+      expect(res.status).toBe(201);
+      // Both move back together, so the CHECK "reserved_until <= trade_date + 72 h" still holds.
+      await query(
+        `UPDATE trades SET trade_date = NOW() - INTERVAL 73 HOUR, reserved_until = NOW() - INTERVAL 1 HOUR
+          WHERE trade_id = ?`,
+        [res.body.tradeId],
+      );
+      await flushMailQueue();
+      mails.length = 0;
+      return res.body as { tradeId: number; appointmentId: number };
+    }
+
+    const job = () => releaseExpiredReservations(new MySqlTradeRepository(pool));
+
+    it("T4.16 cancels an expired request, frees the car and cancels its appointment", async () => {
+      const p = await expiredPurchase();
+
+      const released = await job();
+      await flushMailQueue();
+
+      expect(released.map((r) => r.tradeId)).toEqual([p.tradeId]);
+      expect(await one("SELECT status, is_active FROM trades WHERE trade_id = ?", [p.tradeId])).toMatchObject({ status: "Cancelled", is_active: 0 });
+      expect((await one("SELECT status FROM cars WHERE car_id = 1"))["status"]).toBe("Available");
+      expect(await one("SELECT status, cancel_reason FROM appointments WHERE appointment_id = ?", [p.appointmentId]))
+        .toMatchObject({ status: "Cancelled", cancel_reason: "Reservation expired (72 h)" });
+      expect(mails.map((m) => m.to)).toEqual(["elena.ruiz@example.com", "ana.torres@carweb.test"]);
+    });
+
+    it("T4.17 leaves alone an expired request whose appointment was already attended", async () => {
+      const p = await expiredPurchase();
+      await query("UPDATE appointments SET status = 'Completed' WHERE appointment_id = ?", [p.appointmentId]);
+
+      expect(await job()).toEqual([]);
+      expect(await one("SELECT status, is_active FROM trades WHERE trade_id = ?", [p.tradeId])).toMatchObject({ status: "In progress", is_active: 1 });
+      expect((await one("SELECT status FROM cars WHERE car_id = 1"))["status"]).toBe("Reserved");
+    });
+
+    it("T4.18 running it twice in a row changes nothing the second time", async () => {
+      await expiredPurchase();
+      expect(await job()).toHaveLength(1);
+      const before = await query("SELECT trade_id, status, is_active, updated_at FROM trades ORDER BY trade_id");
+
+      expect(await job()).toEqual([]);
+      expect(await query("SELECT trade_id, status, is_active, updated_at FROM trades ORDER BY trade_id")).toEqual(before);
+    });
+
+    it("does not touch a request whose 72 hours are not over yet", async () => {
+      const [slot] = await freeSlots(1);
+      expect((await request(app).post("/api/v1/purchase-requests").send(purchaseBody({ appointmentDatetime: slot }))).status).toBe(201);
+
+      expect(await job()).toEqual([]);
+      expect((await one("SELECT status FROM cars WHERE car_id = 1"))["status"]).toBe("Reserved");
     });
   });
 });

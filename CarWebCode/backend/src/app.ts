@@ -16,8 +16,10 @@ async function main() {
     await sequelizeConnection.connect();
     const server = new Server({ port, routes: AppRoutes.router });
     server.start();
-    // Releases trade reservations older than 72 hours, every 5 minutes.
-    startReservationExpiryJob(new MySqlTradeRepository(pool));
+    // Releases trade reservations older than 72 hours, every 5 minutes (never while testing).
+    if (process.env["NODE_ENV"] !== "test") {
+      startReservationExpiryJob(new MySqlTradeRepository(pool));
+    }
   } catch (e) {
     console.log(e);
     process.exit(1);

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { Server } from '../src/server.ts';
 import sequelizeConnection from '../src/conf/sequelize.connection.ts';
 import { startReservationExpiryJob } from '../src/jobs/reservationExpiry.job.ts';
@@ -17,8 +17,13 @@ vi.mock('../src/conf/sequelize.connection.ts',
 })
 )
 describe('app.ts config testing', ()=>{
-    it('should start sever',async ()=>{
+    afterEach(() => {
+        vi.unstubAllEnvs();
+    });
 
+    it('should start sever',async ()=>{
+        // Outside the tests (development, production) the 72-hour job starts with the server.
+        vi.stubEnv('NODE_ENV', 'development');
         const dbSpy = vi.spyOn(sequelizeConnection, 'connect');
         await import("../src/app.ts");
 
@@ -29,6 +34,19 @@ describe('app.ts config testing', ()=>{
             routes: expect.any(Function)
         });
         expect(Server.prototype.start).toHaveBeenCalledTimes(1);
-        expect(startReservationExpiryJob).toHaveBeenCalledTimes(1);
+        await vi.waitFor(() => expect(startReservationExpiryJob).toHaveBeenCalledTimes(1));
+    });
+
+    it('does not start the 72-hour job while the tests run', async () => {
+        // A fresh app.ts with fresh mocks (the ones imported at the top belong to the first test).
+        vi.resetModules();
+        vi.stubEnv('NODE_ENV', 'test');
+        const { Server: FreshServer } = await import('../src/server.ts');
+        const { startReservationExpiryJob: freshJob } = await import('../src/jobs/reservationExpiry.job.ts');
+
+        await import("../src/app.ts");
+        await vi.waitFor(() => expect(FreshServer.prototype.start).toHaveBeenCalledTimes(1));
+
+        expect(freshJob).not.toHaveBeenCalled();
     });
 });

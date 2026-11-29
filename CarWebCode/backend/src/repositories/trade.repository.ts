@@ -84,6 +84,7 @@ export interface ReleasedReservation {
   appointmentId: number;
   carId: number | null;
   sparePartId: number | null;
+  price: number | null;
   clientEmail: string;
   employeeEmail: string;
 }
@@ -478,7 +479,7 @@ export class MySqlTradeRepository implements TradeRepository {
         await conn.beginTransaction();
         // Locks the row and checks again: another run (or the customer) may have changed it meanwhile.
         const [rows] = await conn.execute<RowDataPacket[]>(
-          `SELECT t.trade_id, t.appointment_id, t.car_id, t.spare_part_id, a.client_email, s.email AS employee_email
+          `SELECT t.trade_id, t.appointment_id, t.car_id, t.spare_part_id, t.price, a.client_email, s.email AS employee_email
              FROM trades t
              JOIN appointments a ON a.appointment_id = t.appointment_id
              JOIN staff s ON s.staff_id = t.employee_id
@@ -509,6 +510,7 @@ export class MySqlTradeRepository implements TradeRepository {
           appointmentId: Number(row["appointment_id"]),
           carId,
           sparePartId,
+          price: num(row["price"]),
           clientEmail: row["client_email"],
           employeeEmail: row["employee_email"],
         });
