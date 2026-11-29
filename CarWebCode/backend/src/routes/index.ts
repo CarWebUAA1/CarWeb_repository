@@ -23,10 +23,29 @@ import { createAppointmentRouter } from "./appointment.routes.js";
 import { ManagerDataController } from "../controllers/managerData.controller.js";
 import { createManagerDataRouter } from "./managerData.routes.js";
 import type { RowDataPacket } from "mysql2";
+import { PurchaseRequestController } from "../controllers/purchaseRequest.controller.js";
+import { createPublicWriteLimiter } from "../middlewares/rateLimit.js";
+import { PricingRepository } from "../repositories/pricing.repository.js";
+import { MySqlTradeRepository } from "../repositories/trade.repository.js";
+import { ManagerAlertService } from "../services/managerAlert.service.js";
+import { PricingService } from "../services/pricing.service.js";
+import { PurchaseRequestService } from "../services/purchaseRequest.service.js";
+import { createPurchaseRequestRouter } from "./purchaseRequest.routes.js";
 
 export class AppRoutes {
     static get router(): Router {
         const router = Router();
+
+        // Flow 4: price breakdowns (US-11) and purchase requests (US-09).
+        // Mounted first: GET /cars/:id/quote must not be taken by the catalog's GET /cars/:id.
+        const pricingRepository = new PricingRepository(pool);
+        const pricingService = new PricingService(pricingRepository, new ManagerAlertService(pricingRepository), pool);
+        const tradeRepository = new MySqlTradeRepository(pool);
+        const writeLimiter = createPublicWriteLimiter();
+        router.use(createPurchaseRequestRouter(
+            new PurchaseRequestController(new PurchaseRequestService(pool, tradeRepository, pricingService)),
+            writeLimiter,
+        ));
 
         // Inventory management (US-20). Mounted first: its fixed paths (/getAllCars, ...)
         // must be matched before the catalog's GET /:id below.
