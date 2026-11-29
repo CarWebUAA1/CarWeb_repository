@@ -1,5 +1,8 @@
 <app-site-header />
 <main class="mx-auto box-content max-w-[1200px] px-4 pt-6 pb-12">
+  <a class="catalog__back inline-block font-semibold no-underline" [routerLink]="back().link">
+    <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> {{ back().label }}
+  </a>
   <h1>Spare parts catalog</h1>
 
   @if (searchTerm()) {

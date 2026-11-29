@@ -1,0 +1,41 @@
+@let b = breakdown();
+<div class="price-breakdown">
+  @if (b.isEstimate) {
+    <p class="estimate-label m-0 mb-3 inline-block rounded-full bg-[#fff4d6] px-3 py-1 text-[0.85rem] font-semibold text-[#6b4e00]">
+      <i class="fa-solid fa-circle-info" aria-hidden="true"></i> {{ estimateLabel }}
+    </p>
+  }
+  <table class="w-full border-collapse text-[0.95rem] [&_td]:py-[0.45rem] [&_td:last-child]:text-right [&_td:last-child]:whitespace-nowrap [&_tr]:border-b [&_tr]:border-slate-light">
+    <caption class="pb-2 text-left font-semibold">{{ caption() }}</caption>
+    <tbody>
+      <tr>
+        <td>Base price</td>
+        <td>{{ b.basePrice | currency: b.currency : 'symbol-narrow' : '1.2-2' }}</td>
+      </tr>
+      @for (line of b.adjustments; track line.concept) {
+        <tr class="text-text-muted">
+          <td>{{ line.concept }}</td>
+          <td>{{ line.amount | currency: b.currency : 'symbol-narrow' : '1.2-2' }}</td>
+        </tr>
+      }
+      @for (line of b.charges; track line.concept) {
+        <tr class="text-text-muted">
+          <td>{{ line.concept }}</td>
+          <td>+{{ line.amount | currency: b.currency : 'symbol-narrow' : '1.2-2' }}</td>
+        </tr>
+      }
+      @for (line of b.discounts; track line.concept) {
+        <tr class="text-text-muted">
+          <td>{{ line.concept }}</td>
+          <td>-{{ line.amount | currency: b.currency : 'symbol-narrow' : '1.2-2' }}</td>
+        </tr>
+      }
+    </tbody>
+    <tfoot>
+      <tr class="final-price border-b-0 text-[1.2rem] font-bold">
+        <td class="pt-3">{{ b.isEstimate ? 'Estimated price' : 'Final price' }}</td>
+        <td class="pt-3 text-primary">{{ b.finalPrice | currency: b.currency : 'symbol-narrow' : '1.2-2' }}</td>
+      </tr>
+    </tfoot>
+  </table>
+</div>

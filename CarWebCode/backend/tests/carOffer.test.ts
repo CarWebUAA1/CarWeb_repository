@@ -24,10 +24,10 @@ describe("readCarOffer", () => {
     expect(readCarOffer({ ...car, year: currentYear + 1 })).toBe(`year must be between 1990 and ${currentYear}`);
   });
 
-  it("only accepts a positive whole mileage", () => {
-    expect(readCarOffer({ ...car, mileage: 0 })).toBe("mileage must be a positive whole number");
-    expect(readCarOffer({ ...car, mileage: -5 })).toBe("mileage must be a positive whole number");
-    expect(readCarOffer({ ...car, mileage: "45000" })).toBe("mileage must be a positive whole number");
+  it("accepts a whole mileage of 0 or more", () => {
+    expect(readCarOffer({ ...car, mileage: 0 })).toMatchObject({ mileage: 0 });
+    expect(readCarOffer({ ...car, mileage: -5 })).toBe("mileage must be a whole number of 0 or more");
+    expect(readCarOffer({ ...car, mileage: "45000" })).toBe("mileage must be a whole number of 0 or more");
   });
 
   it("asks for every field", () => {

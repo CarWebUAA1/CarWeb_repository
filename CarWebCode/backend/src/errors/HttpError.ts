@@ -25,3 +25,21 @@ export class ConflictError extends HttpError {
     super(409, message);
   }
 }
+
+export class PayloadTooLargeError extends HttpError {
+  constructor(message: string) {
+    super(413, message);
+  }
+}
+
+export class UnprocessableEntityError extends HttpError {
+  constructor(message: string) {
+    super(422, message);
+  }
+}
+
+export class ServiceUnavailableError extends HttpError {
+  constructor(message: string) {
+    super(503, message);
+  }
+}

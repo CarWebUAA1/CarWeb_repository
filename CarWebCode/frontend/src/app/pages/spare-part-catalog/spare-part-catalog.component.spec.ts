@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { PaginatedSpareParts } from '../../models/spare-part.model';
+import { AuthService } from '../../services/auth.service';
 import { SparePartCatalogComponent } from './spare-part-catalog.component';
 
 function page(data: PaginatedSpareParts['data']): PaginatedSpareParts {
@@ -54,5 +55,26 @@ describe('SparePartCatalogComponent', () => {
     fixture.detectChanges();
 
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('No spare parts match your search.');
+  });
+
+  it('shows a back arrow to the home page for visitors', async () => {
+    fixture.detectChanges();
+    http.expectOne('/api/v1/spare-parts?page=1').flush(page([]));
+    await fixture.whenStable();
+
+    const back = (fixture.nativeElement as HTMLElement).querySelector<HTMLAnchorElement>('.catalog__back');
+    expect(back?.textContent).toContain('Home');
+    expect(back?.getAttribute('href')).toBe('/');
+  });
+
+  it("takes staff back to their portal's menu", async () => {
+    TestBed.inject(AuthService)['currentUser'].set({ id: 1, name: 'Laura', email: 'l@x.com', role: 'manager' });
+    fixture.detectChanges();
+    http.expectOne('/api/v1/spare-parts?page=1').flush(page([]));
+    await fixture.whenStable();
+
+    const back = (fixture.nativeElement as HTMLElement).querySelector<HTMLAnchorElement>('.catalog__back');
+    expect(back?.textContent).toContain('Manager home');
+    expect(back?.getAttribute('href')).toBe('/manager');
   });
 });

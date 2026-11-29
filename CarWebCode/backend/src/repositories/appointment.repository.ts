@@ -1,5 +1,7 @@
 
 import type { Pool, ResultSetHeader, RowDataPacket } from "mysql2/promise";
+import { cancelLinkedTrade } from "./trade.repository.js";
+import { withTransaction } from "../utils/transaction.js";
 import type {
   AppointmentListDto,
   AppointmentType,
@@ -183,34 +185,42 @@ if (existingAppointments.length > 0) {
     staffId: number,
     reason?: string
   ): Promise<boolean> {
-    const [result] = await this.db.execute<ResultSetHeader>(
-      `UPDATE appointments
-       SET
-         status = ?,
-         decision_by = ?,
-         cancel_reason = ?,
-         -- whoever confirms becomes the responsible employee, unless one was already assigned
-         employee_id = IF(? = 'Confirmed', COALESCE(employee_id, ?), employee_id)
-       WHERE appointment_id = ?
-         AND (
-           (status = 'Pending'
-             AND ? IN ('Confirmed', 'Rejected', 'Cancelled'))
-           OR
-           (status = 'Confirmed' AND ? = 'Cancelled')
-         )`,
-      [
-        status,
-        staffId,
-        status === "Confirmed" ? null : reason ?? null,
-        status,
-        staffId,
-        appointmentId,
-        status,
-        status
-      ]
-    );
+    // D9: rejecting or cancelling the appointment also cancels the request made with it
+    // (and frees a reserved car), in the same transaction.
+    return withTransaction(this.db, async (conn) => {
+      const [result] = await conn.execute<ResultSetHeader>(
+        `UPDATE appointments
+         SET
+           status = ?,
+           decision_by = ?,
+           cancel_reason = ?,
+           -- whoever confirms becomes the responsible employee, unless one was already assigned
+           employee_id = IF(? = 'Confirmed', COALESCE(employee_id, ?), employee_id)
+         WHERE appointment_id = ?
+           AND (
+             (status = 'Pending'
+               AND ? IN ('Confirmed', 'Rejected', 'Cancelled'))
+             OR
+             (status = 'Confirmed' AND ? = 'Cancelled')
+           )`,
+        [
+          status,
+          staffId,
+          status === "Confirmed" ? null : reason ?? null,
+          status,
+          staffId,
+          appointmentId,
+          status,
+          status
+        ]
+      );
 
-    return result.affectedRows > 0;
+      if (result.affectedRows === 0) return false;
+      if (status === "Rejected" || status === "Cancelled") {
+        await cancelLinkedTrade(conn, appointmentId);
+      }
+      return true;
+    });
   }
 
   async reschedule(

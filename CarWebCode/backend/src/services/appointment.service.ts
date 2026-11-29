@@ -7,7 +7,7 @@ import type {
 } from "../dtos/appointments/AppointmentDto.js";
 import { ConflictError, NotFoundError } from "../errors/HttpError.js";
 import type { AppointmentRepository } from "../repositories/appointment.repository.js";
-import { createHash, randomBytes } from "node:crypto";
+import { createManageToken } from "../utils/manageToken.js";
 
 export class AppointmentService {
   constructor(private readonly repository: AppointmentRepository) {}
@@ -16,10 +16,7 @@ export class AppointmentService {
     input: CreateAppointmentDto
   ): Promise<AppointmentResponseDto> {
     // Generate a secure token and store only its SHA-256 hash.
-    const manageToken = randomBytes(32).toString("hex");
-    const manageTokenHash = createHash("sha256")
-      .update(manageToken)
-      .digest("hex");
+    const { token: manageToken, hash: manageTokenHash } = createManageToken();
 
     try {
       const appointmentId = await this.repository.create(

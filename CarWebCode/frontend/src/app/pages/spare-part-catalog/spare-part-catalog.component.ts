@@ -3,6 +3,7 @@ import { CurrencyPipe } from '@angular/common';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { SiteHeaderComponent } from '../../components/site-header/site-header.component';
+import { AuthService } from '../../services/auth.service';
 import { SparePartService } from '../../services/spare-part.service';
 
 @Component({
@@ -12,6 +13,14 @@ import { SparePartService } from '../../services/spare-part.service';
 })
 export class SparePartCatalogComponent {
   private readonly sparePartService = inject(SparePartService);
+  private readonly auth = inject(AuthService);
+
+  /** Where the back arrow leads: the staff member's portal, or the home page for visitors. */
+  protected readonly back = computed(() => {
+    if (this.auth.isManager()) return { link: '/manager', label: 'Manager home' };
+    if (this.auth.isEmployee()) return { link: '/employee', label: 'Employee home' };
+    return { link: '/', label: 'Home' };
+  });
 
   readonly page = input<string>();
   readonly search = input<string>();

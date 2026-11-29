@@ -112,9 +112,60 @@
       </section>
     }
 
+    @if (request.value(); as r) {
+      <section class="ws-panel request" aria-labelledby="request-title">
+        <h2 id="request-title">Your {{ r.tradeType === 'Purchase' ? 'purchase' : 'sale' }} request #{{ r.tradeId }}</h2>
+        <dl class="mb-4 m-0 grid grid-cols-[max-content_1fr] gap-x-5 gap-y-2 [&_dd]:m-0 [&_dt]:font-semibold [&_dt]:text-text-muted">
+          <dt>Status</dt><dd><span [class]="pillClass(r.status)">{{ r.status }}</span></dd>
+          <dt>Car</dt><dd>{{ r.car.brand }} {{ r.car.model }} {{ r.car.year }}</dd>
+          @if (r.paymentMethod) {
+            <dt>Payment</dt><dd>{{ r.paymentMethod }}</dd>
+          }
+          @if (r.reservedUntil && r.status === 'In progress') {
+            <dt>Reserved until</dt><dd>{{ toDate(r.reservedUntil) | date: 'EEEE, MMMM d · h:mm a' }}</dd>
+          }
+        </dl>
+
+        @if (r.breakdown; as b) {
+          <app-price-breakdown [breakdown]="b" />
+        }
+
+        <h3 class="mt-5 mb-2 text-base">Documents to bring</h3>
+        <ul class="documents m-0 grid list-none gap-1 p-0">
+          @for (d of r.documents; track d.documentType) {
+            <li class="flex items-center justify-between gap-3 border-b border-slate-light py-1">
+              {{ d.documentType }} <span [class]="pillClass(d.status)">{{ d.status }}</span>
+            </li>
+          }
+        </ul>
+
+        @if (r.canCancel) {
+          <div class="mt-5">
+            @if (confirmingCancel()) {
+              <div class="cancel-confirmation rounded-lg bg-inferno-tint p-4" role="alertdialog" aria-labelledby="confirm-title">
+                <p id="confirm-title" class="mt-0 font-semibold text-inferno-dark">
+                  Cancel request #{{ r.tradeId }} and its appointment?
+                  @if (r.tradeType === 'Purchase') { The car goes back to the catalog. }
+                </p>
+                <div class="ws-actions">
+                  <button type="button" class="btn" [disabled]="busy()" (click)="cancelRequest()">Yes, cancel my request</button>
+                  <button type="button" class="btn btn--ghost" (click)="confirmingCancel.set(false)">Keep it</button>
+                </div>
+              </div>
+            } @else {
+              <button type="button" class="btn btn--ghost" (click)="cancelRequest()">Cancel request</button>
+            }
+          </div>
+        }
+      </section>
+    }
+
     @if (a.canCancel) {
       <section class="ws-panel" aria-labelledby="cancel-title">
         <h2 id="cancel-title">Cancel the appointment</h2>
+        @if (request.value()?.canCancel) {
+          <p class="ws-note mb-4">Cancelling the appointment also cancels your request.</p>
+        }
         <form class="ws-form" (submit)="cancel($event)">
           <div class="ws-field ws-field--wide">
             <label for="cancel-reason">Reason (optional)</label>

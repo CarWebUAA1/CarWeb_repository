@@ -63,17 +63,21 @@ describe("Appointments API (customer side)", () => {
       connection.execute
         .mockResolvedValueOnce(appointmentRow("Pending")) //reads the appointment
         .mockResolvedValueOnce(OK) //status
+        .mockResolvedValueOnce([[], []]) //no request made with this appointment (D9)
         .mockResolvedValueOnce(OK) //notification
         .mockResolvedValueOnce(OK); //log
 
       const res = await cancel(5, { token: TOKEN, confirm: true, reason: "i cannot attend" });
 
       expect(res.status).toBe(200);
-      expect(res.body).toEqual({ message: "appointment has been cancelled", appointmentId: 5, status: "Cancelled" });
+      expect(res.body).toEqual({
+        message: "appointment has been cancelled", appointmentId: 5, status: "Cancelled", cancelledTradeId: null,
+      });
       expect(connection.execute.mock.calls[0]?.[1]).toEqual([5, TOKEN]);
       expect(connection.execute.mock.calls[1]?.[1]).toEqual(["i cannot attend", 5]);
-      expect(connection.execute.mock.calls[2]?.[1]?.[0]).toBe(4);
-      expect(connection.execute.mock.calls[3]?.[1]).toEqual(["ana@mail.com", 5, "Cancelled", `${slot(3)}:00`]);
+      expect(connection.execute.mock.calls[2]?.[1]).toEqual([5]);
+      expect(connection.execute.mock.calls[3]?.[1]?.[0]).toBe(4);
+      expect(connection.execute.mock.calls[4]?.[1]).toEqual(["ana@mail.com", 5, "Cancelled", `${slot(3)}:00`]);
       expect(connection.commit).toHaveBeenCalledTimes(1);
       expect(connection.rollback).not.toHaveBeenCalled();
       expect(connection.release).toHaveBeenCalledTimes(1);
@@ -83,12 +87,13 @@ describe("Appointments API (customer side)", () => {
       connection.execute
         .mockResolvedValueOnce(appointmentRow("Confirmed", `${slot(3)}:00`, null))
         .mockResolvedValueOnce(OK)
+        .mockResolvedValueOnce([[], []]) //no request made with this appointment (D9)
         .mockResolvedValueOnce(OK);
 
       const res = await cancel(5, { token: TOKEN, confirm: true });
 
       expect(res.status).toBe(200);
-      expect(connection.execute).toHaveBeenCalledTimes(3);
+      expect(connection.execute).toHaveBeenCalledTimes(4);
       expect(connection.execute.mock.calls[1]?.[1]).toEqual([null, 5]);
     });
 

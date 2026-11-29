@@ -50,6 +50,10 @@ export const serverRoutes: ServerRoute[] = [
     renderMode: RenderMode.Client
   },
   {
+    path: 'cars/:id/buy',
+    renderMode: RenderMode.Client
+  },
+  {
     path: 'manager/data/:table',
     renderMode: RenderMode.Client
   },

@@ -264,6 +264,7 @@ CREATE TABLE trades (
   car_id           INT UNSIGNED NULL,                   -- "is traded in"
   spare_part_id    INT UNSIGNED NULL,                   -- "is sold in"
   trade_type       ENUM('Purchase','Sale') NOT NULL,
+  payment_method   ENUM('Cash','Bank transfer','Financing') NULL, -- chosen by the customer on a Purchase; NULL on a Sale
   status           ENUM('In progress','Pending approval','Completed','Rejected','Cancelled')
                    NOT NULL DEFAULT 'In progress',
   price            DECIMAL(12,2) NULL,                  -- final agreed price
