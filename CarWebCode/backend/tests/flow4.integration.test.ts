@@ -5,6 +5,7 @@
  */
 import { readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
+import jwt from "jsonwebtoken";
 import request from "supertest";
 import type { RowDataPacket } from "mysql2/promise";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -22,6 +23,8 @@ const PHOTOS_DIR = await vi.hoisted(async () => {
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   process.env["DB_NAME"] = "carweb_test";
+  // Sessions of the staff tests (T4.21, T4.22) are signed with this secret when .env has none.
+  process.env["JWT_SECRET"] ??= "carweb-test-secret";
   // Offered cars' photos go to a temporary folder, not to uploads/cars.
   const dir = await mkdtemp(join(tmpdir(), "carweb-photos-"));
   process.env["PHOTOS_FOLDER"] = dir;
@@ -419,6 +422,129 @@ describe.skipIf(!dbReady)("Flow 4 on MySQL (carweb_test)", () => {
         expect(Number(row["computed"])).toBe(Number(row["final_price"]));
         expect(Number(row["final_price"])).toBeGreaterThan(0);
       }
+    });
+  });
+
+  describe("the customer's request and the staff view", () => {
+    /** A purchase request made through the API: its ids and the token of its link. */
+    async function purchased() {
+      const [slot] = await freeSlots(1);
+      const res = await request(app).post("/api/v1/purchase-requests").send(purchaseBody({ appointmentDatetime: slot }));
+      expect(res.status).toBe(201);
+      return res.body as { tradeId: number; appointmentId: number; manageToken: string; breakdown: { finalPrice: number } };
+    }
+
+    function staffToken(role: "employee" | "manager", staffId: number) {
+      return jwt.sign({ role }, process.env["JWT_SECRET"] ?? "test-secret", { subject: String(staffId) });
+    }
+
+    it("T4.19 shows the request with the right token and answers 404 with an invented one", async () => {
+      const p = await purchased();
+
+      const res = await request(app).get(`/api/v1/appointments/${p.appointmentId}/request`).set("X-Manage-Token", p.manageToken);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({
+        tradeId: p.tradeId, tradeType: "Purchase", status: "In progress", paymentMethod: "Cash", canCancel: true,
+        car: { brand: "Toyota", model: "Corolla", year: 2020 },
+        appointment: { appointmentId: p.appointmentId, appointmentType: "Purchase", status: "Pending" },
+      });
+      expect(res.body.breakdown).toMatchObject({ finalPrice: p.breakdown.finalPrice, isEstimate: false });
+      expect(res.body.documents).toEqual([
+        { documentType: "Official ID", status: "Pending" },
+        { documentType: "Proof of address", status: "Pending" },
+      ]);
+      expect(JSON.stringify(res.body)).not.toContain("elena.ruiz@example.com");
+
+      const invented = await request(app).get(`/api/v1/appointments/${p.appointmentId}/request`).set("X-Manage-Token", "a".repeat(64));
+      expect(invented.status).toBe(404);
+      // Another appointment's token does not open this request either.
+      const other = await request(app).get("/api/v1/appointments/1/request").set("X-Manage-Token", p.manageToken);
+      expect(other.status).toBe(404);
+      expect((await request(app).get(`/api/v1/appointments/${p.appointmentId}/request`)).status).toBe(400);
+    });
+
+    it("T4.20 cancelling with the token frees the car; cancelling again answers 409", async () => {
+      const p = await purchased();
+      await flushMailQueue();
+      mails.length = 0;
+
+      const res = await request(app).patch(`/api/v1/appointments/${p.appointmentId}/request/cancel`)
+        .send({ token: p.manageToken, confirm: true });
+      await flushMailQueue();
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ tradeId: p.tradeId, status: "Cancelled", carReleased: true });
+      expect(await one("SELECT status, is_active FROM trades WHERE trade_id = ?", [p.tradeId])).toMatchObject({ status: "Cancelled", is_active: 0 });
+      expect((await one("SELECT status FROM cars WHERE car_id = 1"))["status"]).toBe("Available");
+      expect(await one("SELECT status, cancel_reason FROM appointments WHERE appointment_id = ?", [p.appointmentId]))
+        .toMatchObject({ status: "Cancelled", cancel_reason: "Cancelled by the customer" });
+      expect(mails.map((m) => m.to)).toEqual(["elena.ruiz@example.com", "ana.torres@carweb.test"]);
+
+      const again = await request(app).patch(`/api/v1/appointments/${p.appointmentId}/request/cancel`)
+        .send({ token: p.manageToken, confirm: true });
+      expect(again.status).toBe(409);
+      expect((await request(app).patch(`/api/v1/appointments/${p.appointmentId}/request/cancel`).send({ token: p.manageToken })).status).toBe(400);
+    });
+
+    it("D9 cancelling the purchase appointment from the appointment page also cancels the request", async () => {
+      const p = await purchased();
+
+      const res = await request(app).patch(`/api/v1/appointments/${p.appointmentId}/cancel`).send({ token: p.manageToken, confirm: true });
+
+      expect(res.status).toBe(200);
+      expect(res.body.cancelledTradeId).toBe(p.tradeId);
+      expect((await one("SELECT is_active FROM trades WHERE trade_id = ?", [p.tradeId]))["is_active"]).toBe(0);
+      expect((await one("SELECT status FROM cars WHERE car_id = 1"))["status"]).toBe("Available");
+    });
+
+    it("T4.21 when the employee rejects the purchase appointment, the request is cancelled and the car freed", async () => {
+      const p = await purchased();
+
+      const res = await request(app).patch(`/api/v1/appointments/${p.appointmentId}/status`)
+        .set("Authorization", `Bearer ${staffToken("employee", 2)}`)
+        .send({ status: "Rejected", reason: "The car failed the pre-sale check" });
+
+      expect(res.status).toBe(200);
+      expect(await one("SELECT status, is_active FROM trades WHERE trade_id = ?", [p.tradeId])).toMatchObject({ status: "Cancelled", is_active: 0 });
+      expect((await one("SELECT status FROM cars WHERE car_id = 1"))["status"]).toBe("Available");
+    });
+
+    it("confirming the appointment keeps the request in progress", async () => {
+      const p = await purchased();
+
+      await request(app).patch(`/api/v1/appointments/${p.appointmentId}/status`)
+        .set("Authorization", `Bearer ${staffToken("employee", 2)}`).send({ status: "Confirmed" });
+
+      expect((await one("SELECT is_active FROM trades WHERE trade_id = ?", [p.tradeId]))["is_active"]).toBe(1);
+      expect((await one("SELECT status FROM cars WHERE car_id = 1"))["status"]).toBe("Reserved");
+    });
+
+    it("T4.22 GET /trades/:id needs a session: 401 without it, 200 with the breakdown for an employee", async () => {
+      const p = await purchased();
+
+      expect((await request(app).get(`/api/v1/trades/${p.tradeId}`)).status).toBe(401);
+
+      const res = await request(app).get(`/api/v1/trades/${p.tradeId}`).set("Authorization", `Bearer ${staffToken("employee", 3)}`);
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({
+        tradeId: p.tradeId,
+        appointment: { clientEmail: "elena.ruiz@example.com", clientPhone: "449 300 4004" },
+        priceBreakdown: { finalPrice: p.breakdown.finalPrice },
+      });
+      expect((await request(app).get("/api/v1/trades/999").set("Authorization", `Bearer ${staffToken("manager", 1)}`)).status).toBe(404);
+    });
+
+    it("shows a sale offer as an estimate", async () => {
+      const body = await offerBody();
+      expect((await request(app).post("/api/v1/sale-offers").send(body)).status).toBe(201);
+
+      const res = await request(app).get(`/api/v1/appointments/${body.appointmentId}/request`).set("X-Manage-Token", body.token);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ tradeType: "Sale", estimatedPrice: 208_250, price: null, paymentMethod: null });
+      expect(res.body.breakdown).toMatchObject({ isEstimate: true, finalPrice: 208_250 });
+      expect(res.body.documents).toHaveLength(5);
     });
   });
 });

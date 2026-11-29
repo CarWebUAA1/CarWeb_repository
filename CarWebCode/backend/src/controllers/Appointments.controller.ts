@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
 import type { RowDataPacket } from "mysql2";
 import { pool } from "../conf/dbConnection.js";
+import { cancelLinkedTrade } from "../repositories/trade.repository.js";
 
 
 const MODIFIABLE = ["Pending", "Confirmed"];
@@ -269,6 +270,9 @@ export class AppointmentsController {
                 [cleanReason, id],
             );
 
+            //D9: the request made with this appointment is cancelled too, and a reserved car goes back to the catalog
+            const linkedTrade = await cancelLinkedTrade(connection, id);
+
             //notifies the assigned employee, if there is one
             if (appointment["employee_id"]) {
                 await connection.execute(
@@ -284,7 +288,12 @@ export class AppointmentsController {
             );
 
             await connection.commit();
-            res.status(200).json({ message: "appointment has been cancelled", appointmentId: id, status: "Cancelled" });
+            res.status(200).json({
+                message: "appointment has been cancelled",
+                appointmentId: id,
+                status: "Cancelled",
+                cancelledTradeId: linkedTrade?.tradeId ?? null,
+            });
         } catch (error) {
             await connection.rollback();
             console.error(error);

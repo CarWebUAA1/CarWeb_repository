@@ -120,6 +120,43 @@ const DETAILS_SQL = `
     JOIN cars c ON c.car_id = t.car_id
     LEFT JOIN price_breakdowns pb ON pb.trade_id = t.trade_id`;
 
+export interface LinkedTradeCancelled {
+  tradeId: number;
+  tradeType: TradeType;
+  carId: number | null;
+  /** True when a reserved car went back to the catalog. */
+  carReleased: boolean;
+}
+
+/**
+ * D9: when an appointment is cancelled or rejected, the active trade created from it is
+ * cancelled too, inside the SAME transaction; a reserved car goes back to the catalog.
+ * Used by the customer's cancellation, the staff's decision and the request cancellation.
+ */
+export async function cancelLinkedTrade(conn: PoolConnection, appointmentId: number): Promise<LinkedTradeCancelled | null> {
+  const [rows] = await conn.execute<RowDataPacket[]>(
+    `SELECT trade_id, trade_type, car_id FROM trades
+      WHERE appointment_id = ? AND is_active = TRUE AND status = 'In progress'
+      FOR UPDATE`,
+    [appointmentId],
+  );
+  const row = rows[0];
+  if (!row) return null;
+
+  const tradeId = Number(row["trade_id"]);
+  const carId = num(row["car_id"]);
+  await conn.execute("UPDATE trades SET status = 'Cancelled', is_active = FALSE WHERE trade_id = ?", [tradeId]);
+  let carReleased = false;
+  if (row["trade_type"] === "Purchase" && carId !== null) {
+    const [result] = await conn.execute<ResultSetHeader>(
+      "UPDATE cars SET status = 'Available' WHERE car_id = ? AND status = 'Reserved'",
+      [carId],
+    );
+    carReleased = result.affectedRows === 1;
+  }
+  return { tradeId, tradeType: row["trade_type"], carId, carReleased };
+}
+
 export interface TradeRepository {
   /** Releases purchase reservations past their 72-hour limit. Returns what was released. */
   releaseExpiredReservations(): Promise<ReleasedReservation[]>;
@@ -177,21 +214,6 @@ export class MySqlTradeRepository implements TradeRepository {
     );
     const row = rows[0];
     return row ? this.toDetails(row, await this.documents(Number(row["trade_id"]), db)) : null;
-  }
-
-  /** Active trade linked to an appointment (D9), locked for the caller's transaction. */
-  async findActiveTradeForAppointment(
-    conn: PoolConnection,
-    appointmentId: number,
-  ): Promise<{ tradeId: number; tradeType: TradeType; carId: number | null } | null> {
-    const [rows] = await conn.execute<RowDataPacket[]>(
-      `SELECT trade_id, trade_type, car_id FROM trades
-        WHERE appointment_id = ? AND is_active = TRUE AND status = 'In progress'
-        FOR UPDATE`,
-      [appointmentId],
-    );
-    const row = rows[0];
-    return row ? { tradeId: row["trade_id"], tradeType: row["trade_type"], carId: num(row["car_id"]) } : null;
   }
 
   private async documents(tradeId: number, db: Db): Promise<TradeDetails["documents"]> {
@@ -348,20 +370,18 @@ export class MySqlTradeRepository implements TradeRepository {
     await conn.execute("INSERT INTO notifications (staff_id, message) VALUES (?, ?)", [staffId, message.slice(0, 255)]);
   }
 
-  /** Cancels an active trade. Returns false if it was no longer active (someone else got there first). */
-  async cancelTrade(conn: PoolConnection, tradeId: number): Promise<boolean> {
-    const [result] = await conn.execute<ResultSetHeader>(
-      "UPDATE trades SET status = 'Cancelled', is_active = FALSE WHERE trade_id = ? AND is_active = TRUE AND status = 'In progress'",
-      [tradeId],
-    );
-    return result.affectedRows === 1;
-  }
-
   /** Cancels an appointment that still takes a slot (Pending or Confirmed). */
   async cancelAppointment(conn: PoolConnection, appointmentId: number, reason: string): Promise<void> {
     await conn.execute(
       "UPDATE appointments SET status = 'Cancelled', cancel_reason = ? WHERE appointment_id = ? AND status IN ('Pending', 'Confirmed')",
       [reason, appointmentId],
+    );
+  }
+
+  async insertAppointmentLog(conn: PoolConnection, clientEmail: string, appointmentId: number, previousDatetime: string): Promise<void> {
+    await conn.execute(
+      "INSERT INTO appointment_logs (client_email, appointment_id, action, previous_datetime) VALUES (?, ?, 'Cancelled', ?)",
+      [clientEmail, appointmentId, previousDatetime],
     );
   }
 
