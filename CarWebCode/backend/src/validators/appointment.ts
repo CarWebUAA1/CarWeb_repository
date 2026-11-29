@@ -10,7 +10,7 @@ const APPOINTMENT_TYPES: AppointmentType[] = [
   "Sale evaluation"
 ];
 
-function parseId(value: unknown, field: string): number {
+export function parseId(value: unknown, field: string): number {
   const parsed =
     typeof value === "string" && /^[1-9]\d*$/.test(value)
       ? Number(value)
@@ -27,7 +27,11 @@ function parseId(value: unknown, field: string): number {
   return parsed;
 }
 
-function parseDatetime(value: unknown, field: string): string {
+/**
+ * Validates an appointment date and time: a real date, in the future, within the next
+ * 30 days and inside business hours. Returns "YYYY-MM-DD HH:MM:SS".
+ */
+export function parseDatetime(value: unknown, field: string): string {
   const match = typeof value === "string"
     ? DATETIME.exec(value.trim())
     : null;
