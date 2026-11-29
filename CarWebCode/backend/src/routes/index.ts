@@ -15,7 +15,9 @@ import { MySqlTestDriveRepository } from "../repositories/testDrive.repository.j
 import { TestDriveService } from "../services/testDrive.service.js";
 import { createTestDriveRouter } from "./testDrive.routes.js";
 import AppointmentsRoutes from "./Appointments.routes.js";
-import SaleOffersRoutes from "./SaleOffers.routes.js";
+import { createSaleOffersRouter } from "./SaleOffers.routes.js";
+import { SaleOffersController } from "../controllers/SaleOffers.controller.js";
+import { SaleOfferService } from "../services/saleOffer.service.js";
 import { AppointmentController } from "../controllers/appointment.controller.js";
 import { MySqlAppointmentRepository } from "../repositories/appointment.repository.js";
 import { AppointmentService } from "../services/appointment.service.js";
@@ -69,8 +71,11 @@ export class AppRoutes {
         // Customer side of an appointment (manage link token): view, modify and cancel.
         router.use("/appointments", AppointmentsRoutes);
 
-        // Offer my car for sale (US-19): estimate, create the sale request, change the listing price.
-        router.use("/sale-offers", SaleOffersRoutes);
+        // Offer my car for sale (US-10): estimate, create the sale request, change the listing price.
+        router.use("/sale-offers", createSaleOffersRouter(
+            new SaleOffersController(new SaleOfferService(pool, tradeRepository, pricingService)),
+            writeLimiter,
+        ));
 
         // Test drive scheduling, rejecting overlapping schedules for the same car.
         const testDriveController = new TestDriveController(new TestDriveService(new MySqlTestDriveRepository(pool)));

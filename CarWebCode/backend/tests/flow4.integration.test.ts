@@ -3,6 +3,8 @@
  * sql/schema.sql and loaded again from sql/seed.sql before every test (see support/testDatabase.ts).
  * Skipped when MySQL cannot be reached with the credentials of backend/.env.
  */
+import { readdir, rm } from "node:fs/promises";
+import { join } from "node:path";
 import request from "supertest";
 import type { RowDataPacket } from "mysql2/promise";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,8 +17,15 @@ import {
 } from "./support/testDatabase.js";
 
 // Must run before the app is imported: the connection pool reads DB_NAME when it is created.
-vi.hoisted(() => {
+const PHOTOS_DIR = await vi.hoisted(async () => {
+  const { mkdtemp } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
   process.env["DB_NAME"] = "carweb_test";
+  // Offered cars' photos go to a temporary folder, not to uploads/cars.
+  const dir = await mkdtemp(join(tmpdir(), "carweb-photos-"));
+  process.env["PHOTOS_FOLDER"] = dir;
+  return dir;
 });
 
 import { pool } from "../src/conf/dbConnection.js";
@@ -63,6 +72,32 @@ function slotAfter72Hours(): string {
   return toSqlDatetime(slot);
 }
 
+// Small but real images: the server checks the first bytes, not the name.
+const JPG = "data:image/jpeg;base64," + Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]).toString("base64");
+const PNG = "data:image/png;base64," + Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).toString("base64");
+
+// The customer's own car; there is a Toyota Corolla 2020 with base price 245,000 in the seed (car 1).
+const offeredCar = {
+  brand: "Toyota", model: "Corolla", year: 2020, version: "LE", mileage: 45_000,
+  fuelType: "Gasoline", transmission: "Automatic", color: "Blue",
+};
+
+/** A "Sale evaluation" appointment made through the appointment flow, with its token. */
+async function saleAppointment(email = "pablo.soto@example.com"): Promise<{ appointmentId: number; token: string }> {
+  const [slot] = await freeSlots(2); // any time in business hours; car 2 is never reserved by these tests
+  const res = await request(app).post("/api/v1/appointments").send({
+    clientName: "Pablo Soto", clientPhone: "4493005005", clientEmail: email,
+    appointmentType: "Sale evaluation", appointmentDatetime: slot,
+  });
+  expect(res.status).toBe(201);
+  return { appointmentId: res.body.data.appointmentId, token: res.body.data.manageToken };
+}
+
+async function offerBody(changes: Record<string, unknown> = {}) {
+  const { appointmentId, token } = await saleAppointment();
+  return { ...offeredCar, vin: "1HGBH41JXMN109186", appointmentId, token, photos: [JPG, PNG, JPG], acceptEstimate: true, ...changes };
+}
+
 function purchaseBody(changes: Record<string, unknown> = {}) {
   return {
     carId: 1,
@@ -82,6 +117,7 @@ describe.skipIf(!dbReady)("Flow 4 on MySQL (carweb_test)", () => {
 
   beforeEach(async () => {
     await resetTestData();
+    for (const file of await readdir(PHOTOS_DIR)) await rm(join(PHOTOS_DIR, file), { force: true });
     mails.length = 0;
     setMailer({ send: async (m) => void mails.push(m) });
   }, 30_000);
@@ -93,6 +129,7 @@ describe.skipIf(!dbReady)("Flow 4 on MySQL (carweb_test)", () => {
 
   afterAll(async () => {
     await pool.end();
+    await rm(PHOTOS_DIR, { recursive: true, force: true });
   });
 
   describe("US-11 price quote: GET /cars/:id/quote", () => {
@@ -265,6 +302,123 @@ describe.skipIf(!dbReady)("Flow 4 on MySQL (carweb_test)", () => {
 
       expect(res.status).toBe(503);
       expect((await one("SELECT status FROM cars WHERE car_id = 1"))["status"]).toBe("Available");
+    });
+  });
+
+  describe("US-10 offer my car for sale: POST /sale-offers", () => {
+    it("estimates from cars of the same brand, model and year, with its breakdown", async () => {
+      const res = await request(app).post("/api/v1/sale-offers/estimate").send(offeredCar);
+
+      // 245,000 - 15 % margin; 45,000 km is below the 90,000 expected for 6 years.
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ estimatedPrice: 208_250, label: "Estimated – subject to inspection" });
+      expect(res.body.breakdown).toMatchObject({ basePrice: 245_000, isEstimate: true, totalDiscounts: 36_750 });
+      expect((await one("SELECT COUNT(*) AS n FROM cars"))["n"]).toBe(8);
+    });
+
+    it("refuses a price sent by the browser", async () => {
+      const res = await request(app).post("/api/v1/sale-offers/estimate").send({ ...offeredCar, estimatedPrice: 999_999 });
+      expect(res.status).toBe(400);
+    });
+
+    it("T4.8 without accepting the estimate answers 400 and creates nothing", async () => {
+      const res = await request(app).post("/api/v1/sale-offers").send(await offerBody({ acceptEstimate: false }));
+
+      expect(res.status).toBe(400);
+      expect((await one("SELECT COUNT(*) AS n FROM cars"))["n"]).toBe(8);
+      expect((await one("SELECT COUNT(*) AS n FROM trades"))["n"]).toBe(2);
+    });
+
+    it("T4.9 with 2 photos answers 400", async () => {
+      const res = await request(app).post("/api/v1/sale-offers").send(await offerBody({ photos: [JPG, PNG] }));
+      expect(res.status).toBe(400);
+      expect(res.body.error).toContain("between 3 and 10 photos");
+    });
+
+    it("T4.10 an .exe renamed as .jpg answers 400", async () => {
+      const exe = "data:image/jpeg;base64," + Buffer.from("MZ this program cannot be run in DOS mode").toString("base64");
+      const res = await request(app).post("/api/v1/sale-offers").send(await offerBody({ photos: [JPG, PNG, exe] }));
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toContain("real JPG or PNG");
+    });
+
+    it("T4.11 a 6 MB photo answers 413", async () => {
+      const big = Buffer.alloc(6 * 1024 * 1024, 1);
+      big.set([0xff, 0xd8, 0xff, 0xe0]);
+      const res = await request(app).post("/api/v1/sale-offers")
+        .send(await offerBody({ photos: [JPG, PNG, "data:image/jpeg;base64," + big.toString("base64")] }));
+
+      expect(res.status).toBe(413);
+      expect((await one("SELECT COUNT(*) AS n FROM cars"))["n"]).toBe(8);
+    });
+
+    it("T4.12 a valid offer creates the car (hidden from the catalog), the Sale trade and 5 documents", async () => {
+      const body = await offerBody({ plates: "ags-555-x" });
+      const res = await request(app).post("/api/v1/sale-offers").send(body);
+      await flushMailQueue();
+
+      expect(res.status).toBe(201);
+      expect(res.body).toMatchObject({ status: "In progress", estimatedPrice: 208_250, label: "Estimated – subject to inspection" });
+      expect(res.body.documents).toHaveLength(5);
+
+      const car = await one("SELECT * FROM cars WHERE car_id = ?", [res.body.carId]);
+      expect(car).toMatchObject({ status: "Pending evaluation", base_price: null, sale_price: null, plates: "AGS-555-X" });
+      const photos = (typeof car["photos"] === "string" ? JSON.parse(car["photos"]) : car["photos"]) as string[];
+      expect(photos).toHaveLength(3);
+      expect(await readdir(PHOTOS_DIR)).toHaveLength(3);
+      for (const path of photos) expect(path).toMatch(/[0-9a-f-]{36}\.(jpg|png)$/);
+
+      const trade = await one("SELECT * FROM trades WHERE trade_id = ?", [res.body.tradeId]);
+      expect(trade).toMatchObject({ trade_type: "Sale", status: "In progress", price: null, payment_method: null, reserved_until: null });
+      expect(Number(trade["estimated_price"])).toBe(208_250);
+      const documents = await query("SELECT document_type, status FROM documents WHERE trade_id = ?", [res.body.tradeId]);
+      expect(documents.map((d) => d["status"])).toEqual(["Pending", "Pending", "Pending", "Pending", "Pending"]);
+      expect(await query("SELECT * FROM price_breakdowns WHERE trade_id = ?", [res.body.tradeId])).toHaveLength(1);
+
+      const catalog = await request(app).get("/api/v1/cars?search=Corolla");
+      expect(catalog.status).toBe(200);
+      expect(JSON.stringify(catalog.body)).not.toContain(`"id":${res.body.carId}`);
+
+      expect(mails.map((m) => m.to)).toEqual(["pablo.soto@example.com", "ana.torres@carweb.test"]);
+      expect(mails[0]?.text).toContain("Estimated – subject to inspection: $208,250.00 MXN");
+    });
+
+    it("T4.13 a VIN that already exists answers 409 and the saved photos are deleted", async () => {
+      const res = await request(app).post("/api/v1/sale-offers").send(await offerBody({ vin: "3TMCZ5AN1LM000001" }));
+
+      expect(res.status).toBe(409);
+      expect(res.body.error).toContain("VIN");
+      expect(await readdir(PHOTOS_DIR)).toEqual([]);
+      expect((await one("SELECT COUNT(*) AS n FROM cars"))["n"]).toBe(8);
+    });
+
+    it("T4.14 estimating a car without similar cars answers 422 and emails the managers", async () => {
+      const res = await request(app).post("/api/v1/sale-offers/estimate").send({ ...offeredCar, brand: "Lada", model: "Niva" });
+      await flushMailQueue();
+
+      expect(res.status).toBe(422);
+      expect(mails.map((m) => m.to)).toEqual(["maria.lopez@carweb.test"]);
+      expect(mails[0]?.subject).toContain("Lada Niva 2020");
+    });
+
+    it("T4.15 every saved breakdown adds up and its final price is positive", async () => {
+      const [slot] = await freeSlots(1);
+      const purchase = await request(app).post("/api/v1/purchase-requests")
+        .send(purchaseBody({ appointmentDatetime: slot, paymentMethod: "Financing" }));
+      expect(purchase.status).toBe(201);
+      expect((await request(app).post("/api/v1/sale-offers").send(await offerBody())).status).toBe(201);
+
+      const rows = await query(
+        `SELECT trade_id, final_price,
+                ROUND(base_price + mileage_adjustment + damage_adjustment + charges - discounts, 2) AS computed
+           FROM price_breakdowns`,
+      );
+      expect(rows).toHaveLength(4);
+      for (const row of rows) {
+        expect(Number(row["computed"])).toBe(Number(row["final_price"]));
+        expect(Number(row["final_price"])).toBeGreaterThan(0);
+      }
     });
   });
 });

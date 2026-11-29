@@ -365,6 +365,71 @@ export class MySqlTradeRepository implements TradeRepository {
     );
   }
 
+  // ------------------------------------------- sale offers (US-10, caller's transaction)
+
+  /** The customer's "Sale evaluation" appointment, if the token is its own; locked. */
+  async findSaleAppointment(
+    conn: PoolConnection,
+    appointmentId: number,
+    tokenHash: string,
+  ): Promise<{ clientName: string; clientEmail: string; employeeId: number | null; appointmentType: string; status: string; carId: number | null; appointmentDatetime: string } | null> {
+    const [rows] = await conn.execute<RowDataPacket[]>(
+      `SELECT client_name, client_email, employee_id, appointment_type, status, car_id,
+              DATE_FORMAT(appointment_datetime, '%Y-%m-%d %H:%i:%s') AS appointment_datetime
+         FROM appointments
+        WHERE appointment_id = ? AND manage_token_hash = ?
+        FOR UPDATE`,
+      [appointmentId, tokenHash],
+    );
+    const row = rows[0];
+    return row
+      ? {
+          clientName: row["client_name"],
+          clientEmail: row["client_email"],
+          employeeId: num(row["employee_id"]),
+          appointmentType: row["appointment_type"],
+          status: row["status"],
+          carId: num(row["car_id"]),
+          appointmentDatetime: row["appointment_datetime"],
+        }
+      : null;
+  }
+
+  async findStaff(conn: Db, staffId: number): Promise<StaffMember | null> {
+    const [rows] = await conn.execute<RowDataPacket[]>("SELECT staff_id, name, email FROM staff WHERE staff_id = ?", [staffId]);
+    const row = rows[0];
+    return row ? { staffId: row["staff_id"], name: row["name"], email: row["email"] } : null;
+  }
+
+  /**
+   * The customer's car enters as "Pending evaluation" and out of stock: it is still theirs.
+   * Without base or sale price, so the catalog (status = 'Available') never shows it.
+   */
+  async insertOfferedCar(
+    conn: PoolConnection,
+    car: { vin: string; brand: string; model: string; year: number; version: string; mileage: number; fuelType: string; transmission: string; color: string; plates: string | null },
+    photos: string[],
+  ): Promise<number> {
+    const [result] = await conn.execute<ResultSetHeader>(
+      `INSERT INTO cars (vin, plates, brand, model, year, version, mileage, fuel_type, transmission, color,
+                         status, test_drive_authorized, photos, inventory_status, base_price, sale_price)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending evaluation', FALSE, ?, 'Out of stock', NULL, NULL)`,
+      [car.vin, car.plates, car.brand, car.model, car.year, car.version, car.mileage, car.fuelType, car.transmission, car.color, JSON.stringify(photos)],
+    );
+    return result.insertId;
+  }
+
+  async linkCarToAppointment(conn: PoolConnection, appointmentId: number, carId: number): Promise<void> {
+    await conn.execute("UPDATE appointments SET car_id = ? WHERE appointment_id = ?", [carId, appointmentId]);
+  }
+
+  async insertSaleOfferLog(conn: PoolConnection, clientEmail: string, tradeId: number, estimatedPrice: number): Promise<void> {
+    await conn.execute(
+      "INSERT INTO trade_logs (client_email, trade_id, action, estimated_price) VALUES (?, ?, 'Sale offer created', ?)",
+      [clientEmail, tradeId, estimatedPrice],
+    );
+  }
+
   // ------------------------------------------------------------ 72-hour job
 
   /**

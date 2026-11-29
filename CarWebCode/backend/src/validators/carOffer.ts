@@ -39,8 +39,8 @@ export function readCarOffer(body: unknown): CarOffer | string {
     const cleanVersion = readText(version, 50);
     if (!cleanVersion) return "version is required (max 50 characters)";
 
-    if (typeof mileage !== "number" || !Number.isInteger(mileage) || mileage <= 0 || mileage > MAX_MILEAGE) {
-        return "mileage must be a positive whole number";
+    if (typeof mileage !== "number" || !Number.isInteger(mileage) || mileage < 0 || mileage > MAX_MILEAGE) {
+        return "mileage must be a whole number of 0 or more";
     }
 
     if (typeof fuelType !== "string" || !FUEL_TYPES.includes(fuelType)) {
@@ -64,6 +64,13 @@ export function readCarOffer(body: unknown): CarOffer | string {
         transmission,
         color: cleanColor,
     };
+}
+
+// Optional plates (cars.plates, max 10 characters). Returns null when not sent, or the error message.
+export function readPlates(plates: unknown): { plates: string | null } | string {
+    if (plates === undefined || plates === null || (typeof plates === "string" && !plates.trim())) return { plates: null };
+    if (typeof plates !== "string" || plates.trim().length > 10) return "plates must have at most 10 characters";
+    return { plates: plates.trim().toUpperCase() };
 }
 
 // The cars table needs the VIN: 17 letters and numbers, without I, O or Q. Returns null if it is not valid.
