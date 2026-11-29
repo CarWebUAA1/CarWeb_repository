@@ -1501,3 +1501,31 @@ La migración a Tailwind queda completa: Preflight normaliza los estilos entre n
 - En pantallas de ~390 px, el botón ☰ del header público baja a una segunda fila: logo, Catalog, Spare parts, el botón de empleado y ☰ suman unos 407 px. Por esas medidas ya pasaba antes de esta migración.
 - `spare-parts` conserva a propósito su fuente Arial y el color `#202b38`.
 - Los colores sueltos que quedan (`#edf8ef`, `#fff0ef`, `#b42318`, los de `ws-pill--*`…) podrían pasar al tema como colores de estado (*success*, *warning*, *danger*).
+
+---
+
+## 2026-11-24 — Flecha para regresar en el catálogo de repuestos
+
+### Qué se hizo
+
+`/spare-parts` (`spare-part-catalog`) ahora tiene arriba del título un enlace con flecha (`fa-arrow-left`) para regresar. El destino depende de quién lo ve:
+
+| Usuario | Texto | Lleva a |
+|---|---|---|
+| Gerente | ← Manager home | `/manager` |
+| Empleado | ← Employee home | `/employee` |
+| Visitante (sin sesión) | ← Home | `/` |
+
+Se agregaron 2 pruebas (visitante y gerente). El enlace tiene la clase `catalog__back` como gancho para las pruebas.
+
+### Para qué sirve
+
+Los empleados y gerentes llegan al catálogo desde la tarjeta *Spare parts catalog* de su portal y no tenían cómo volver al menú, salvo con el botón del navegador.
+
+### Por qué así
+
+Es el mismo criterio de `employee-appointments` (`homeLink()` según el rol). Se revisa primero `isManager()` porque `isEmployee()` también es verdadero para los gerentes. Los visitantes también llegan a esta página (desde el botón *Spare parts* del header público), por eso para ellos la flecha lleva al inicio.
+
+### Verificación
+
+`ng build` sin errores ni advertencias; `ng test` → **22 archivos, 95 pruebas**, todas pasan. No se revisó en el navegador.
