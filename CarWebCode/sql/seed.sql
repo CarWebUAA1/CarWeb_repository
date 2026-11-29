@@ -140,6 +140,11 @@ INSERT INTO receipts (receipt_number, trade_id, issue_date, amount) VALUES
 ('RC-2026-0001', 1, '2026-10-10 13:00:00', 145000.00),
 ('RC-2026-0002', 2, '2026-10-15 12:30:00', 180000.00);
 
+-- Counters: the next contract is CT-2026-0003 and the next receipt RC-2026-0003.
+INSERT INTO document_counters (counter_name, counter_year, last_number) VALUES
+('contract', 2026, 2),
+('receipt',  2026, 2);
+
 -- Price breakdowns.
 -- Convention: final_price = base_price + mileage_adjustment + damage_adjustment + charges - discounts
 -- (adjustments are negative when they lower the price).

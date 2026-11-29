@@ -1,0 +1,176 @@
+<app-portal-header />
+
+<main class="ws-page">
+  <a class="ws-back" routerLink="/employee/trades">← Trades</a>
+
+  @if (review.isLoading() && !trade()) {
+    <p class="ws-note mt-4">Loading the trade…</p>
+  } @else if (review.error()) {
+    <p class="ws-note mt-4" role="alert">
+      We couldn't load this trade.
+      <button type="button" class="cursor-pointer border-0 bg-transparent p-0 font-semibold text-primary underline" (click)="review.reload()">Try again</button>
+    </p>
+  } @else if (trade(); as t) {
+    <h1>{{ t.tradeType === 'Purchase' ? 'Customer buys' : 'Customer sells' }}: {{ t.car.brand }} {{ t.car.model }} {{ t.car.year }}</h1>
+    <p class="ws-intro">
+      Trade {{ t.tradeId }} · <span [class]="pillClass(t.status)">{{ t.status }}</span> · Responsible: {{ t.employeeName }}
+    </p>
+
+    @if (message(); as m) {
+      <p class="ws-message" [class]="'ws-message--' + m.type" role="status" aria-live="polite">{{ m.text }}</p>
+    }
+
+    @if (t.managerComments && t.status === 'In progress') {
+      <p class="register__comments ws-message ws-message--error" role="note">
+        Returned by the manager: {{ t.managerComments }}
+      </p>
+    }
+
+    <div class="grid gap-x-6 md:grid-cols-2">
+      <section class="ws-panel" aria-labelledby="customer-title">
+        <h2 id="customer-title">Customer and car</h2>
+        <p class="m-0">{{ t.appointment.clientName }} · {{ t.appointment.clientPhone }} · {{ t.appointment.clientEmail }}</p>
+        <p class="mx-0 mt-2 mb-0 text-text-muted">
+          VIN {{ t.car.vin }} · Plates {{ t.car.plates ?? 'none' }} · {{ t.car.mileage }} km · {{ t.car.color }}
+        </p>
+      </section>
+
+      <section class="ws-panel" aria-labelledby="requirements-title">
+        <h2 id="requirements-title">Before registering</h2>
+        <app-requirements-checklist [requirements]="t.requirements" />
+      </section>
+    </div>
+
+    @if (inProgress()) {
+      <section class="ws-panel" aria-labelledby="progress-title">
+        <h2 id="progress-title">Appointment and documents</h2>
+        <p class="mx-0 mt-0 mb-3">
+          Appointment on {{ toDate(t.appointment.appointmentDatetime) | date: 'MMM d, y, h:mm a' }}:
+          <span [class]="pillClass(t.appointment.status)">{{ t.appointment.status }}</span>
+          @if (t.appointment.status === 'Pending' || t.appointment.status === 'Confirmed') {
+            <button type="button" class="register__attended btn btn--small btn--ghost ml-2" [disabled]="busy()" (click)="completeAppointment()">Mark as attended</button>
+          }
+        </p>
+        <div class="ws-table-wrapper">
+          <table class="ws-table">
+            <thead><tr><th>Document</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
+            <tbody>
+              @for (d of t.documents; track d.documentType) {
+                <tr>
+                  <td>{{ d.documentType }}</td>
+                  <td><span [class]="pillClass(d.status)">{{ d.status }}</span></td>
+                  <td class="ws-actions">
+                    <button type="button" class="btn btn--small" [disabled]="busy() || d.status === 'Received'" (click)="setDocument(d.documentType, 'Received')">Received</button>
+                    <button type="button" class="btn btn--small btn--ghost" [disabled]="busy() || d.status === 'Rejected'" (click)="setDocument(d.documentType, 'Rejected')">Reject</button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="ws-panel" aria-labelledby="inspection-title">
+        <h2 id="inspection-title">Inspection</h2>
+        @if (t.latestInspection; as i) {
+          <p class="mx-0 mt-0 mb-3">
+            Last inspection {{ toDate(i.inspectionDate) | date: 'MMM d, y' }}: <strong>{{ i.result }}</strong>
+            (mechanical {{ i.mechanicalCondition }}, exterior {{ i.exteriorCondition }}, interior {{ i.interiorCondition }}).
+          </p>
+        }
+        <form class="ws-form" (submit)="recordInspection($event)">
+          <div class="ws-field">
+            <label for="mechanical">Mechanical</label>
+            <select id="mechanical" (change)="mechanical.set($any($event.target).value)">
+              @for (c of conditions; track c) { <option [value]="c" [selected]="c === mechanical()">{{ c }}</option> }
+            </select>
+          </div>
+          <div class="ws-field">
+            <label for="exterior">Exterior</label>
+            <select id="exterior" (change)="exterior.set($any($event.target).value)">
+              @for (c of conditions; track c) { <option [value]="c" [selected]="c === exterior()">{{ c }}</option> }
+            </select>
+          </div>
+          <div class="ws-field">
+            <label for="interior">Interior</label>
+            <select id="interior" (change)="interior.set($any($event.target).value)">
+              @for (c of conditions; track c) { <option [value]="c" [selected]="c === interior()">{{ c }}</option> }
+            </select>
+          </div>
+          <div class="ws-field">
+            <label for="result">Result</label>
+            <select id="result" (change)="result.set($any($event.target).value)">
+              @for (r of results; track r) { <option [value]="r" [selected]="r === result()">{{ r }}</option> }
+            </select>
+          </div>
+          <div class="ws-field ws-field--wide">
+            <label for="observations">Observations (optional)</label>
+            <textarea id="observations" rows="2" maxlength="2000" [value]="observations()" (input)="observations.set($any($event.target).value)"></textarea>
+          </div>
+          <div class="ws-actions ws-actions--form">
+            <button type="submit" class="btn btn--ghost" [disabled]="busy()">Record inspection</button>
+          </div>
+        </form>
+      </section>
+    }
+
+    @if (t.priceBreakdown; as breakdown) {
+      <section class="ws-panel">
+        <app-price-breakdown [breakdown]="breakdown" caption="Calculated price" />
+      </section>
+    }
+
+    @if (inProgress()) {
+      <section class="ws-panel" aria-labelledby="register-title">
+        <h2 id="register-title">Register the trade</h2>
+        <form class="ws-form" (submit)="register($event)">
+          <div class="ws-field">
+            <label for="price">Final price (MXN)</label>
+            <input id="price" type="number" min="0.01" step="0.01" required [value]="price()" (input)="price.set($any($event.target).value)" />
+            @if (!priceValid()) { <small class="ws-error">Enter a price greater than 0, with at most 2 decimals.</small> }
+          </div>
+          <div class="ws-field">
+            <label for="payment-method">Payment method</label>
+            <select id="payment-method" (change)="paymentMethod.set($any($event.target).value)">
+              @for (m of paymentMethods; track m) { <option [value]="m" [selected]="m === paymentMethod()">{{ m }}</option> }
+            </select>
+          </div>
+          <div class="ws-field">
+            <label for="payment-reference">Payment reference</label>
+            <input id="payment-reference" type="text" maxlength="100" required [value]="paymentReference()" (input)="paymentReference.set($any($event.target).value)" />
+            <small>Bank transfer or receipt number (3 to 100 characters).</small>
+          </div>
+          @if (priceDiffers()) {
+            <p class="register__override ws-message ws-message--error ws-field--wide m-0" role="status">
+              The price is different from the calculated one ({{ t.calculatedPrice | currency: 'MXN' : 'symbol-narrow' }}); the manager will review it.
+            </p>
+          }
+          <div class="ws-actions ws-actions--form">
+            <button type="submit" class="register__submit btn" [disabled]="!canRegister()">{{ busy() ? 'Registering…' : 'Register' }}</button>
+            <button type="button" class="register__cancel btn btn--ghost" [disabled]="busy()" (click)="cancelling.set(true)">Cancel trade</button>
+          </div>
+        </form>
+      </section>
+    }
+
+    @if (t.contract; as c) {
+      <section class="ws-panel" aria-labelledby="contract-title">
+        <h2 id="contract-title">Contract {{ c.contractNumber }}</h2>
+        <p class="mx-0 mt-0 mb-3 text-text-muted">Generated {{ toDate(c.generatedAt) | date: 'MMM d, y, h:mm a' }}.</p>
+        <div class="ws-actions">
+          <button type="button" class="register__view btn" [disabled]="!c.hasPdf" (click)="viewContract(t)">View / download contract</button>
+          @if (t.status === 'In progress' || t.status === 'Pending approval') {
+            <button type="button" class="register__regenerate btn btn--ghost" [disabled]="busy()" (click)="regenerateContract()">Regenerate</button>
+          }
+        </div>
+      </section>
+    }
+
+    @if (cancelling()) {
+      <app-reason-dialog heading="Cancel this trade" label="Why is it cancelled?" confirmText="Cancel trade" [busy]="busy()"
+                         (confirmed)="cancelTrade($event)" (closed)="cancelling.set(false)" />
+    }
+  }
+</main>
+
+<app-site-footer />

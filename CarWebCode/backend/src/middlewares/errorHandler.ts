@@ -18,7 +18,7 @@ function clientError(err: unknown): { status: number; message: string } | null {
 // Express recognizes an error handler by its 4 parameters, so `_next` must stay.
 export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction) {
   if (err instanceof HttpError) {
-    res.status(err.status).json({ error: err.message });
+    res.status(err.status).json({ ...err.details, error: err.message });
     return;
   }
   const known = clientError(err);

@@ -36,6 +36,10 @@ import { createPurchaseRequestRouter } from "./purchaseRequest.routes.js";
 import { TradeController } from "../controllers/trade.controller.js";
 import { TradeService } from "../services/trade.service.js";
 import { createTradeRouter } from "./trade.routes.js";
+import { TradeClosingController } from "../controllers/tradeClosing.controller.js";
+import { TradeClosingRepository } from "../repositories/tradeClosing.repository.js";
+import { ContractService } from "../services/contract.service.js";
+import { TradeClosingService } from "../services/tradeClosing.service.js";
 
 export class AppRoutes {
     static get router(): Router {
@@ -51,8 +55,13 @@ export class AppRoutes {
             new PurchaseRequestController(new PurchaseRequestService(pool, tradeRepository, pricingService)),
             writeLimiter,
         ));
-        // Requests seen from the customer's appointment link, and GET /trades/:id for the staff.
-        router.use(createTradeRouter(new TradeController(new TradeService(pool, tradeRepository))));
+        // Requests seen from the customer's appointment link, and closing a trade (flow 6) for the staff.
+        const closingRepository = new TradeClosingRepository(pool);
+        const contractService = new ContractService(pool, closingRepository);
+        router.use(createTradeRouter(
+            new TradeController(new TradeService(pool, tradeRepository)),
+            new TradeClosingController(new TradeClosingService(pool, closingRepository, tradeRepository, contractService), contractService),
+        ));
 
         // Inventory management (US-20). Mounted first: its fixed paths (/getAllCars, ...)
         // must be matched before the catalog's GET /:id below.

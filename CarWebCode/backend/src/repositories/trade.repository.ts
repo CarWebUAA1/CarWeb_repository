@@ -57,7 +57,28 @@ export interface TradeDetails {
   employeeId: number;
   employeeName: string;
   employeeEmail: string;
-  car: { carId: number; brand: string; model: string; year: number; status: string; photos: string[] };
+  // Flow 6 (staff only): closing the trade.
+  paymentReference: string | null;
+  priceOverride: boolean;
+  managerComments: string | null;
+  rejectionReason: string | null;
+  cancelReason: string | null;
+  registeredAt: string | null;
+  decidedAt: string | null;
+  managerId: number | null;
+  car: {
+    carId: number;
+    vin: string;
+    plates: string | null;
+    brand: string;
+    model: string;
+    year: number;
+    mileage: number;
+    color: string;
+    status: string;
+    inventoryStatus: string;
+    photos: string[];
+  };
   appointment: {
     appointmentId: number;
     appointmentType: string;
@@ -106,11 +127,15 @@ function parsePhotos(value: unknown): string[] {
 
 const DETAILS_SQL = `
   SELECT t.trade_id, t.trade_type, t.status, t.is_active, t.payment_method, t.price, t.estimated_price,
-         t.listing_price, t.employee_id,
+         t.listing_price, t.employee_id, t.manager_id, t.payment_reference, t.price_override,
+         t.manager_comments, t.rejection_reason, t.cancel_reason,
          DATE_FORMAT(t.trade_date, '%Y-%m-%d %H:%i:%s') AS trade_date,
          DATE_FORMAT(t.reserved_until, '%Y-%m-%d %H:%i:%s') AS reserved_until,
+         DATE_FORMAT(t.registered_at, '%Y-%m-%d %H:%i:%s') AS registered_at,
+         DATE_FORMAT(t.decided_at, '%Y-%m-%d %H:%i:%s') AS decided_at,
          s.name AS employee_name, s.email AS employee_email,
-         c.car_id, c.brand, c.model, c.year, c.status AS car_status, c.photos,
+         c.car_id, c.vin, c.plates, c.brand, c.model, c.year, c.mileage, c.color,
+         c.status AS car_status, c.inventory_status, c.photos,
          a.appointment_id, a.appointment_type, a.status AS appointment_status,
          DATE_FORMAT(a.appointment_datetime, '%Y-%m-%d %H:%i:%s') AS appointment_datetime,
          a.client_name, a.client_phone, a.client_email,
@@ -240,12 +265,25 @@ export class MySqlTradeRepository implements TradeRepository {
       employeeId: row["employee_id"],
       employeeName: row["employee_name"],
       employeeEmail: row["employee_email"],
+      paymentReference: row["payment_reference"] ?? null,
+      priceOverride: Boolean(row["price_override"]),
+      managerComments: row["manager_comments"] ?? null,
+      rejectionReason: row["rejection_reason"] ?? null,
+      cancelReason: row["cancel_reason"] ?? null,
+      registeredAt: row["registered_at"] ?? null,
+      decidedAt: row["decided_at"] ?? null,
+      managerId: num(row["manager_id"]),
       car: {
         carId: row["car_id"],
+        vin: row["vin"],
+        plates: row["plates"] ?? null,
         brand: row["brand"],
         model: row["model"],
         year: Number(row["year"]),
+        mileage: Number(row["mileage"]),
+        color: row["color"],
         status: row["car_status"],
+        inventoryStatus: row["inventory_status"],
         photos: parsePhotos(row["photos"]),
       },
       appointment: {

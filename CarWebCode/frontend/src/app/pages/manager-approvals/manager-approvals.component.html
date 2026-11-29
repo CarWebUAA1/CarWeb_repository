@@ -1,0 +1,49 @@
+<app-portal-header />
+
+<main class="ws-page">
+  <a class="ws-back" routerLink="/manager">← Manager home</a>
+  <h1>Approvals</h1>
+  <p class="ws-intro">Trades registered by the employees and waiting for your decision.</p>
+
+  <section class="ws-panel" aria-labelledby="approvals-title">
+    <h2 id="approvals-title" class="sr-only">Pending approval</h2>
+    @if (trades.isLoading()) {
+      <p class="ws-note">Loading trades…</p>
+    } @else if (trades.error()) {
+      <p class="ws-note" role="alert">
+        We couldn't load the trades.
+        <button type="button" class="cursor-pointer border-0 bg-transparent p-0 font-semibold text-primary underline" (click)="trades.reload()">Try again</button>
+      </p>
+    } @else if (trades.value()?.trades?.length === 0) {
+      <p class="ws-note">There are no trades waiting for approval.</p>
+    } @else {
+      <div class="ws-table-wrapper">
+        <table class="approvals ws-table">
+          <thead>
+            <tr><th>Type</th><th>Customer</th><th>Car</th><th>Registered</th><th>Employee</th><th>Price</th><th><span class="sr-only">Actions</span></th></tr>
+          </thead>
+          <tbody>
+            @for (t of trades.value()?.trades; track t.tradeId) {
+              <tr>
+                <td>{{ t.tradeType === 'Purchase' ? 'Customer buys' : 'Customer sells' }}</td>
+                <td>{{ t.clientName }}</td>
+                <td>{{ t.car.brand }} {{ t.car.model }} {{ t.car.year }}</td>
+                <td>{{ t.registeredAt ? (toDate(t.registeredAt) | date: 'MMM d, h:mm a') : '-' }}</td>
+                <td>{{ t.employeeName }}</td>
+                <td>
+                  {{ t.price | currency: 'MXN' : 'symbol-narrow' }}
+                  @if (t.priceOverride) {
+                    <span class="approvals__override ws-pill ws-pill--pending ml-1" title="Calculated: {{ t.calculatedPrice | currency: 'MXN' : 'symbol-narrow' }}">Negotiated price</span>
+                  }
+                </td>
+                <td><a class="btn btn--small" [routerLink]="['/manager/approvals', t.tradeId]">Review</a></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </section>
+</main>
+
+<app-site-footer />

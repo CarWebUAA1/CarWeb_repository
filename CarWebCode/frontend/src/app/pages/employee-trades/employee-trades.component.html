@@ -1,0 +1,59 @@
+<app-portal-header />
+
+<main class="ws-page">
+  <a class="ws-back" routerLink="/employee">← Employee home</a>
+  <h1>Trades</h1>
+  <p class="ws-intro">Check the inspection and the documents, register the final price and generate the contract.</p>
+
+  <section class="ws-panel" aria-labelledby="trades-title">
+    <h2 id="trades-title" class="sr-only">Trades</h2>
+    <div class="ws-tabs" role="group" aria-label="Status">
+      @for (s of statuses; track s) {
+        <button type="button" class="btn btn--ghost btn--small" [attr.aria-pressed]="status() === s" (click)="status.set(s)">{{ s }}</button>
+      }
+    </div>
+    <label class="ws-check mb-4">
+      <input id="assigned-to-me" type="checkbox" [checked]="assignedToMe()" (change)="assignedToMe.set($any($event.target).checked)" />
+      Assigned to me
+    </label>
+
+    @if (trades.isLoading()) {
+      <p class="ws-note">Loading trades…</p>
+    } @else if (trades.error()) {
+      <p class="ws-note" role="alert">
+        We couldn't load the trades.
+        <button type="button" class="cursor-pointer border-0 bg-transparent p-0 font-semibold text-primary underline" (click)="trades.reload()">Try again</button>
+      </p>
+    } @else if (trades.value()?.trades?.length === 0) {
+      <p class="ws-note">There are no trades with this filter.</p>
+    } @else {
+      <div class="ws-table-wrapper">
+        <table class="trades ws-table">
+          <thead>
+            <tr><th>Type</th><th>Customer</th><th>Car</th><th>Date</th><th>Price</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr>
+          </thead>
+          <tbody>
+            @for (t of trades.value()?.trades; track t.tradeId) {
+              <tr>
+                <td>{{ t.tradeType === 'Purchase' ? 'Customer buys' : 'Customer sells' }}</td>
+                <td>{{ t.clientName }}</td>
+                <td>{{ t.car.brand }} {{ t.car.model }} {{ t.car.year }}</td>
+                <td>{{ toDate(t.tradeDate) | date: 'MMM d, y' }}</td>
+                <td>{{ (t.price ?? t.calculatedPrice) | currency: 'MXN' : 'symbol-narrow' }}</td>
+                <td>
+                  <span [class]="pillClass(t.status)">{{ t.status }}</span>
+                  @if (t.hasManagerComments && t.status === 'In progress') {
+                    <span class="trades__returned ws-pill ml-1">Returned with comments</span>
+                  }
+                </td>
+                <td><a class="btn btn--small" [routerLink]="['/employee/trades', t.tradeId, 'register']">Open</a></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </section>
+</main>
+
+<app-site-footer />

@@ -69,6 +69,23 @@ export const serverRoutes: ServerRoute[] = [
     path: 'spare-parts/:id',
     renderMode: RenderMode.Client
   },
+  // Flow 6: trades and approvals depend on the staff session.
+  {
+    path: 'employee/trades',
+    renderMode: RenderMode.Client
+  },
+  {
+    path: 'employee/trades/:id/register',
+    renderMode: RenderMode.Client
+  },
+  {
+    path: 'manager/approvals',
+    renderMode: RenderMode.Client
+  },
+  {
+    path: 'manager/approvals/:id',
+    renderMode: RenderMode.Client
+  },
   {
     path: '**',
     renderMode: RenderMode.Prerender

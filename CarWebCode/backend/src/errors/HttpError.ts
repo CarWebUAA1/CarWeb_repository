@@ -2,6 +2,8 @@ export class HttpError extends Error {
   constructor(
     public readonly status: number,
     message: string,
+    /** Extra fields for the response body, for example { missing: [...] }. */
+    public readonly details: Record<string, unknown> = {},
   ) {
     super(message);
     this.name = "HttpError";
@@ -41,5 +43,19 @@ export class UnprocessableEntityError extends HttpError {
 export class ServiceUnavailableError extends HttpError {
   constructor(message: string) {
     super(503, message);
+  }
+}
+
+/** 409 with the full list of what is still missing, for example ["inspection", "document:Proof of address"]. */
+export class MissingRequirementsError extends HttpError {
+  constructor(message: string, missing: string[]) {
+    super(409, message, { missing });
+  }
+}
+
+/** 422 when the data that goes into a document is incomplete. */
+export class IncompleteDataError extends HttpError {
+  constructor(message: string, missing: string[]) {
+    super(422, message, { missing });
   }
 }

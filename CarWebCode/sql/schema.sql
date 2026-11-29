@@ -268,14 +268,21 @@ CREATE TABLE trades (
   spare_part_id    INT UNSIGNED NULL,                   -- "is sold in"
   trade_type       ENUM('Purchase','Sale') NOT NULL,
   payment_method   ENUM('Cash','Bank transfer','Financing') NULL, -- chosen by the customer on a Purchase; NULL on a Sale
+  payment_reference VARCHAR(100) NULL,                  -- bank or receipt reference, set when the trade is registered (flow 6)
   status           ENUM('In progress','Pending approval','Completed','Rejected','Cancelled')
                    NOT NULL DEFAULT 'In progress',
   price            DECIMAL(12,2) NULL,                  -- final agreed price
+  price_override   BOOLEAN NOT NULL DEFAULT FALSE,      -- the agreed price differs from price_breakdowns.final_price
   estimated_price  DECIMAL(12,2) NULL,
   listing_price    DECIMAL(12,2) NULL,
   trade_date       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   last_price_edit  DATETIME NULL,
   reserved_until   DATETIME NULL,                       -- reservation expires after 72 hours
+  manager_comments VARCHAR(500) NULL,                  -- why the manager returned it to the employee
+  rejection_reason VARCHAR(500) NULL,
+  cancel_reason    VARCHAR(500) NULL,                   -- why the staff cancelled it
+  registered_at    DATETIME NULL,                       -- sent for approval (Pending approval)
+  decided_at       DATETIME NULL,                       -- approved or rejected by the manager
   is_active        BOOLEAN NOT NULL DEFAULT TRUE,
   -- MySQL has no partial indexes. This column holds car_id only while the trade
   -- is active (NULL otherwise); a UNIQUE index on it allows many NULLs, so a car
@@ -404,6 +411,20 @@ CREATE TABLE price_breakdowns (
     ON DELETE RESTRICT ON UPDATE RESTRICT
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci
   COMMENT = 'Price breakdown of each trade';
+
+
+-- ---------------------------------------------------------------------
+-- document_counters: last contract and receipt number given per year.
+-- The next number is taken inside the transaction that uses it, so a
+-- rollback gives it back and two documents never share a number.
+-- ---------------------------------------------------------------------
+CREATE TABLE document_counters (
+  counter_name  ENUM('contract','receipt') NOT NULL,
+  counter_year  SMALLINT     NOT NULL,
+  last_number   INT UNSIGNED NOT NULL DEFAULT 0,
+  CONSTRAINT pk_document_counters PRIMARY KEY (counter_name, counter_year)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci
+  COMMENT = 'Last contract and receipt number given, per year';
 
 
 -- ---------------------------------------------------------------------

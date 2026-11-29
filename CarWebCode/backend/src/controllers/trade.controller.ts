@@ -11,11 +11,6 @@ function readToken(value: unknown): string {
 export class TradeController {
   constructor(private readonly service: TradeService) {}
 
-  // GET /trades/:id (Employee, Manager): the trade with its breakdown and the customer's data.
-  getById = async (req: Request, res: Response): Promise<void> => {
-    res.status(200).json(await this.service.getForStaff(parseId(req.params["id"], "trade id")));
-  };
-
   // GET /appointments/:id/request
   // Header X-Manage-Token: the token of the customer's link (kept out of the URL so it is not logged).
   getRequest = async (req: Request, res: Response): Promise<void> => {

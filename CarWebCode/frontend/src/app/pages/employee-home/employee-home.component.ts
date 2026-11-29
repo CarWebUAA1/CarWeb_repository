@@ -28,11 +28,7 @@ export default class EmployeeHomeComponent {
     { title: 'My profile', description: 'Update your personal information and password.', icon: 'fa-user-pen', route: '/employee/profile', action: 'Open profile' },
     { title: 'Appointments', description: 'Approve or reject appointments requested by customers.', icon: 'fa-calendar-check', route: '/employee/appointments', action: 'Manage appointments' },
     { title: 'Test drives', description: 'Manage and record test drive appointments.', icon: 'fa-car-side', route: '/employee/test-drives', action: 'Schedule test drives' },
-    { title: 'Vehicle inspection', description: 'Inspect vehicles entering the agency.', icon: 'fa-clipboard-check' },
-    { title: 'Register a purchase', description: 'Record cars bought from customers.', icon: 'fa-cart-arrow-down' },
-    { title: 'Register a sale', description: 'Record cars sold to customers.', icon: 'fa-handshake' },
-    { title: 'Documents', description: 'Verify the documents required for each transaction.', icon: 'fa-folder-open' },
-    { title: 'Contracts', description: 'Generate the contract of an operation.', icon: 'fa-file-signature' },
+    { title: 'Trades', description: 'Inspect the car, check the documents, register the price and generate the contract.', icon: 'fa-handshake', route: '/employee/trades', action: 'Open trades' },
     { title: 'Spare parts catalog', description: 'Search spare parts and record stock movements.', icon: 'fa-gears', route: '/spare-parts', action: 'Browse catalog' },
   ];
 }

@@ -69,6 +69,32 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/employee-test-drives/employee-test-drives.component'),
   },
   {
+    // Flow 6 (US-17, US-18): employees and managers.
+    path: 'employee/trades',
+    title: 'Trades | CarWeb',
+    canActivate: [employeeGuard],
+    loadComponent: () => import('./pages/employee-trades/employee-trades.component'),
+  },
+  {
+    path: 'employee/trades/:id/register',
+    title: 'Register a trade | CarWeb',
+    canActivate: [employeeGuard],
+    loadComponent: () => import('./pages/trade-register/trade-register.component'),
+  },
+  {
+    // Flow 6 (US-19): managers only.
+    path: 'manager/approvals',
+    title: 'Approvals | CarWeb',
+    canActivate: [managerGuard],
+    loadComponent: () => import('./pages/manager-approvals/manager-approvals.component'),
+  },
+  {
+    path: 'manager/approvals/:id',
+    title: 'Review a trade | CarWeb',
+    canActivate: [managerGuard],
+    loadComponent: () => import('./pages/manager-approval-detail/manager-approval-detail.component'),
+  },
+  {
     path: 'manager',
     title: 'Manager portal | CarWeb',
     canActivate: [managerGuard],

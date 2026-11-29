@@ -60,13 +60,6 @@ export class TradeService {
     private readonly trades: Trades,
   ) {}
 
-  /** GET /trades/:id: everything, including the customer's contact data (staff only). */
-  async getForStaff(tradeId: number): Promise<TradeDetails & { priceBreakdown: PriceBreakdown | null }> {
-    const details = await this.trades.findTradeDetails(tradeId);
-    if (!details) throw new NotFoundError("Trade not found");
-    return { ...details, priceBreakdown: savedBreakdown(details) };
-  }
-
   /** The request created from the customer's appointment. A wrong id or token gives the same 404. */
   async getForCustomer(appointmentId: number, token: string): Promise<CustomerRequestView> {
     const details = await this.trades.findTradeByAppointment(appointmentId, hashManageToken(token));

@@ -26,13 +26,15 @@ describe('EmployeeHomeComponent', () => {
   });
 
   it('lists employee tasks and links to the spare parts catalog', () => {
-    expect(el.querySelectorAll('.task').length).toBe(9);
-    expect(el.querySelectorAll('.task__badge')[0]?.textContent).toContain('Coming soon');
+    expect(el.querySelectorAll('.task').length).toBe(5);
+    // Every task works now: flow 6 replaced the placeholders with "Trades".
+    expect(el.querySelectorAll('.task__badge').length).toBe(0);
     const links = Array.from(el.querySelectorAll<HTMLAnchorElement>('.task__link'));
     expect(links.some((link) => link.getAttribute('href') === '/employee/profile')).toBe(true);
     expect(links.some((link) => link.getAttribute('href') === '/spare-parts')).toBe(true);
     expect(links.some((link) => link.getAttribute('href') === '/employee/appointments')).toBe(true);
     expect(links.some((link) => link.getAttribute('href') === '/employee/test-drives')).toBe(true);
+    expect(links.some((link) => link.getAttribute('href') === '/employee/trades')).toBe(true);
   });
 
   it('logs out and goes back to the login', () => {
