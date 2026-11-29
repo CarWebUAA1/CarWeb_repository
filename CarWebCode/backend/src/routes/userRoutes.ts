@@ -9,10 +9,11 @@ import {
   updateStaff,
 } from "../controllers/userController.ts";
 import { authenticateToken, requireManager, requireStaff } from "../middlewares/auth.middleware.ts";
+import { createLoginLimiter } from "../middlewares/rateLimit.ts";
 
 const router = Router();
 
-router.post("/login", loginUser);
+router.post("/login", createLoginLimiter(), loginUser);
 router.get("/", authenticateToken, requireManager, listStaff);
 router.post("/", authenticateToken, requireManager, registerStaff);
 router.put("/:id", authenticateToken, requireManager, updateStaff);

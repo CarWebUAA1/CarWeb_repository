@@ -5,9 +5,11 @@ import { parseScheduleTestDrive } from "../validators/testDrive.js";
 export class TestDriveController {
   constructor(private readonly service: TestDriveService) {}
 
-  // POST /test-drives  { appointmentId, employeeId, carId, scheduleStart, scheduleEnd }
+  // POST /test-drives  { appointmentId, carId, scheduleStart, scheduleEnd }
+  // The accompanying employee is the logged-in staff member (from the token), never the body,
+  // so nobody can schedule a test drive in another employee's name.
   schedule = async (req: Request, res: Response) => {
-    const input = parseScheduleTestDrive(req.body);
+    const input = parseScheduleTestDrive({ ...req.body, employeeId: req.auth?.userId });
     res.status(201).json(await this.service.schedule(input));
   };
 

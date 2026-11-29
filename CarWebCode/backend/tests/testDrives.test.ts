@@ -1,6 +1,7 @@
 import { Router } from "express";
+import jwt from "jsonwebtoken";
 import request from "supertest";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TestDriveController } from "../src/controllers/testDrive.controller.js";
 import type {
   PendingTestDriveAppointmentDto,
@@ -49,27 +50,39 @@ class FakeTestDriveRepository implements TestDriveRepository {
   }
 }
 
+const SECRET = "test-drive-test-secret";
+/** Session token of a staff member; the employee id is the token subject. */
+const bearer = (role = "employee", staffId = "7") => `Bearer ${jwt.sign({ role }, SECRET, { subject: staffId })}`;
+
 const valid = {
   appointmentId: 9,
-  employeeId: 1,
   carId: 2,
   scheduleStart: "2026-11-20T17:00",
   scheduleEnd: "2026-11-20T17:45",
 };
 
+function createApp(repo: FakeTestDriveRepository) {
+  const routes = Router();
+  routes.use("/test-drives", createTestDriveRouter(new TestDriveController(new TestDriveService(repo))));
+  return new Server({ port: 0, routes }).server;
+}
+
 describe("POST /api/v1/test-drives", () => {
   let repo: FakeTestDriveRepository;
   let app: Server["server"];
+  const schedule = (body: object, auth = bearer()) =>
+    request(app).post("/api/v1/test-drives").set("Authorization", auth).send(body);
 
   beforeEach(() => {
+    vi.stubEnv("JWT_SECRET", SECRET);
     repo = new FakeTestDriveRepository();
-    const routes = Router();
-    routes.use("/test-drives", createTestDriveRouter(new TestDriveController(new TestDriveService(repo))));
-    app = new Server({ port: 0, routes }).server;
+    app = createApp(repo);
   });
 
+  afterEach(() => vi.unstubAllEnvs());
+
   it("schedules a test drive that does not overlap and normalizes the datetimes", async () => {
-    const res = await request(app).post("/api/v1/test-drives").send(valid);
+    const res = await schedule(valid);
     expect(res.status).toBe(201);
     expect(res.body).toMatchObject({
       id: 2,
@@ -79,10 +92,32 @@ describe("POST /api/v1/test-drives", () => {
     });
   });
 
+  it("uses the logged-in staff member as the employee and ignores employeeId in the body", async () => {
+    const res = await schedule({ ...valid, employeeId: 99 }, bearer("employee", "7"));
+    expect(res.status).toBe(201);
+    expect(repo.inputs[0]?.employeeId).toBe(7);
+  });
+
+  it("lets a manager schedule a test drive", async () => {
+    const res = await schedule(valid, bearer("manager", "1"));
+    expect(res.status).toBe(201);
+    expect(repo.inputs[0]?.employeeId).toBe(1);
+  });
+
+  it("rejects a request without a token with 401", async () => {
+    const res = await request(app).post("/api/v1/test-drives").send(valid);
+    expect(res.status).toBe(401);
+    expect(repo.inputs).toHaveLength(0);
+  });
+
+  it("rejects a token without a staff role with 403", async () => {
+    const res = await schedule(valid, bearer("customer"));
+    expect(res.status).toBe(403);
+    expect(repo.inputs).toHaveLength(0);
+  });
+
   it("allows a test drive that starts exactly when the previous one ends", async () => {
-    const res = await request(app)
-      .post("/api/v1/test-drives")
-      .send({ ...valid, scheduleStart: "2026-11-20 16:45", scheduleEnd: "2026-11-20 17:30" });
+    const res = await schedule({ ...valid, scheduleStart: "2026-11-20 16:45", scheduleEnd: "2026-11-20 17:30" });
     expect(res.status).toBe(201);
   });
 
@@ -92,27 +127,24 @@ describe("POST /api/v1/test-drives", () => {
     ["contains it", "2026-11-20 15:00", "2026-11-20 18:00"],
     ["is inside it", "2026-11-20 16:10", "2026-11-20 16:20"],
   ])("rejects a test drive that %s an existing one with 409", async (_case, scheduleStart, scheduleEnd) => {
-    const res = await request(app).post("/api/v1/test-drives").send({ ...valid, scheduleStart, scheduleEnd });
+    const res = await schedule({ ...valid, scheduleStart, scheduleEnd });
     expect(res.status).toBe(409);
     expect(res.body.error).toBe("The car already has a test drive from 2026-11-20 16:00:00 to 2026-11-20 16:45:00");
   });
 
   it("allows the same time range for a different car", async () => {
-    const res = await request(app)
-      .post("/api/v1/test-drives")
-      .send({ ...valid, carId: 3, scheduleStart: "2026-11-20 16:00", scheduleEnd: "2026-11-20 16:45" });
+    const res = await schedule({ ...valid, carId: 3, scheduleStart: "2026-11-20 16:00", scheduleEnd: "2026-11-20 16:45" });
     expect(res.status).toBe(201);
   });
 
   it.each([
     ["a missing carId", { ...valid, carId: undefined }, "carId must be a positive integer"],
-    ["a text employeeId", { ...valid, employeeId: "abc" }, "employeeId must be a positive integer"],
     ["a badly formatted date", { ...valid, scheduleStart: "20/11/2026 17:00" }, "scheduleStart must be a datetime like 2026-11-20 16:00"],
     ["an impossible date", { ...valid, scheduleEnd: "2026-02-30 10:00" }, "scheduleEnd is not a valid date and time"],
     ["an end before the start", { ...valid, scheduleEnd: "2026-11-20 16:59" }, "scheduleEnd must be after scheduleStart"],
     ["an end equal to the start", { ...valid, scheduleEnd: "2026-11-20 17:00" }, "scheduleEnd must be after scheduleStart"],
   ])("rejects %s with 400", async (_case, body, message) => {
-    const res = await request(app).post("/api/v1/test-drives").send(body);
+    const res = await schedule(body);
     expect(res.status).toBe(400);
     expect(res.body.error).toBe(message);
     expect(repo.inputs).toHaveLength(0);
@@ -126,7 +158,7 @@ describe("POST /api/v1/test-drives", () => {
     ["appointment-already-has-test-drive", 409, "The appointment already has a test drive"],
   ] as const)("maps %s to %i", async (reason, status, message) => {
     repo.forced = { ok: false, reason };
-    const res = await request(app).post("/api/v1/test-drives").send(valid);
+    const res = await schedule(valid);
     expect(res.status).toBe(status);
     expect(res.body.error).toBe(message);
   });
@@ -137,21 +169,30 @@ describe("GET /api/v1/test-drives", () => {
   let app: Server["server"];
 
   beforeEach(() => {
+    vi.stubEnv("JWT_SECRET", SECRET);
     repo = new FakeTestDriveRepository();
-    const routes = Router();
-    routes.use("/test-drives", createTestDriveRouter(new TestDriveController(new TestDriveService(repo))));
-    app = new Server({ port: 0, routes }).server;
+    app = createApp(repo);
   });
 
+  afterEach(() => vi.unstubAllEnvs());
+
   it("lists the upcoming test drives", async () => {
-    const res = await request(app).get("/api/v1/test-drives");
+    const res = await request(app).get("/api/v1/test-drives").set("Authorization", bearer());
     expect(res.status).toBe(200);
     expect(res.body).toEqual(repo.upcoming);
   });
 
   it("lists the test drive appointments still to schedule", async () => {
-    const res = await request(app).get("/api/v1/test-drives/pending-appointments");
+    const res = await request(app).get("/api/v1/test-drives/pending-appointments").set("Authorization", bearer());
     expect(res.status).toBe(200);
     expect(res.body).toEqual(repo.pending);
   });
+
+  it.each(["/api/v1/test-drives", "/api/v1/test-drives/pending-appointments"])(
+    "keeps %s private: 401 without a token",
+    async (path) => {
+      const res = await request(app).get(path);
+      expect(res.status).toBe(401);
+    },
+  );
 });

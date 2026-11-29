@@ -22,6 +22,8 @@
 
    No uses **Ctrl + Enter**: en los dos clientes solo ejecuta una sentencia.
 
+   Si tu base se creó con un `schema.sql` anterior, no la borres: ejecuta una vez los scripts de `CarWebCode/sql/migrations/` que todavía no hayas corrido, en orden (`004_…`, `005_login_lockout.sql`…).
+
    Si ya tenías la base vieja (`CarWeb`, con las tablas `Cars`, `User`…), respáldala y bórrala antes. En Windows `CarWeb` y `carweb` son la misma base, y `schema.sql` falla si encuentra tablas con el mismo nombre.
 
 ## 2. Backend (puerto 3000)
@@ -31,7 +33,7 @@ cd CarWebCode/backend
 npm install
 ```
 
-Copia `.env.example` a un archivo nuevo `.env` y pon tu contraseña de MySQL:
+Copia `.env.example` a un archivo nuevo `.env`, pon tu contraseña de MySQL y una clave para firmar las sesiones:
 
 ```env
 PORT=3000
@@ -40,7 +42,12 @@ DB_PORT=3306
 DB_HOST=localhost
 DB_PASSWORD=tu_contraseña
 DB_NAME=carweb
+JWT_SECRET=pega_aqui_la_clave_generada
+FRONTEND_ORIGIN=http://localhost:4200
 ```
+
+- **`JWT_SECRET`** es obligatoria: sin ella el inicio de sesión responde 500. Genera una clave aleatoria con `node -e "console.log(require('node:crypto').randomBytes(64).toString('hex'))"`. Nunca la subas a Git ni la compartas.
+- **`FRONTEND_ORIGIN`** es el único origen que el navegador deja leer las respuestas de la API (CORS). Si no la pones, vale `http://localhost:4200`.
 
 Arranca el servidor:
 

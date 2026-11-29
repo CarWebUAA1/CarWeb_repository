@@ -1660,3 +1660,73 @@ Desde **PowerShell o CMD** con la ruta en mayúsculas (`D:\Desktop\…`), no des
 - `backend/.env` no tiene `JWT_SECRET`: el login responde 500. Las pruebas usan uno propio.
 - Correo real (SMTP) en lugar de `LogMailer`.
 - Flujo 5: inspección y `recalculateForTrade`; revisión de documentos.
+
+---
+
+## 2026-11-28 — Seguridad: bloqueo del login, límite de intentos, helmet, CORS y pruebas de manejo protegidas
+
+**Ubicación:** `CarWebCode/backend/`, `CarWebCode/frontend/src/app/services/test-drive.service.ts`, `CarWebCode/sql/`, `README.md`
+
+### Qué se hizo
+
+| Cambio | Archivo | Para qué sirve | Por qué |
+| --- | --- | --- | --- |
+| **Bloqueo por cuenta**: 3 fallos seguidos bloquean la cuenta 15 minutos (responde **423**); un acierto reinicia el contador | `controllers/userController.ts` (`loginUser`), columnas `failed_attempts` y `locked_until` en `staff` | Frena la fuerza bruta contra una cuenta aunque el atacante cambie de IP | Lo pide la historia `LogIn` y `Security.md` |
+| Si el gerente pone una contraseña nueva, la cuenta se desbloquea | `userController.ts` (`updateStaff`) | Una forma de desbloquear sin esperar 15 minutos | Es el caso típico: el empleado olvidó su contraseña |
+| **Límite por IP en el login**: 10 intentos **fallidos** cada 15 minutos (responde **429**); los aciertos no cuentan | `middlewares/rateLimit.ts` (`createLoginLimiter`), `routes/userRoutes.ts` | Frena a quien prueba muchas cuentas desde la misma IP | Complementa el bloqueo por cuenta; usa `express-rate-limit`, que ya estaba instalado |
+| **`helmet`** en todas las respuestas | `server.ts` | Cabeceras `X-Content-Type-Options`, `X-Frame-Options`, HSTS; quita `X-Powered-By` | Faltaban cabeceras de seguridad |
+| **CORS limitado** al origen del frontend (`FRONTEND_ORIGIN`, por defecto `http://localhost:4200`) | `server.ts` | Otras páginas ya no pueden leer las respuestas de la API desde el navegador | Antes aceptaba cualquier origen (`*`) |
+| **`/api/v1/test-drives` exige sesión** de empleado o gerente; el empleado que acompaña se toma del token, no del cuerpo | `routes/testDrive.routes.ts`, `controllers/testDrive.controller.ts` | Nadie sin sesión puede ver clientes ni agendar; nadie agenda a nombre de otro | Las rutas estaban abiertas |
+| El frontend envía el token en las tres llamadas de pruebas de manejo | `frontend/src/app/services/test-drive.service.ts` | Que la pantalla siga funcionando con las rutas protegidas | Consecuencia del cambio anterior |
+| Migración para bases existentes | `sql/migrations/005_login_lockout.sql` y `schema.sql` | Agrega las dos columnas a `staff` | La base local de esta máquina ya las tenía |
+| `JWT_SECRET` y `FRONTEND_ORIGIN` documentados | `README.md`, `backend/.env.example` | Que el login no responda 500 por falta de la clave | El ejemplo del README no traía `JWT_SECRET` |
+
+### Detalles del bloqueo
+
+- Las fechas usan el reloj de MySQL (`NOW()`), el mismo que guarda `locked_until`.
+- El `UPDATE` de un fallo pone primero `locked_until` y después `failed_attempts`: MySQL evalúa el `SET` de izquierda a derecha, así que las dos expresiones leen el valor anterior del contador. Al bloquear, el contador vuelve a 0; al terminar los 15 minutos hay otros 3 intentos.
+- Con la cuenta bloqueada no se revisa la contraseña ni cambia el contador.
+- Un correo que no existe responde el mismo 401 genérico y no cuenta nada.
+- El mensaje 423 sí dice que la cuenta está bloqueada (solo pasa con correos que existen). Es un equilibrio entre explicar al empleado qué pasa y no revelar información.
+
+### Verificación
+
+- **Backend:** `tsc` sin errores en `src/`; `vitest` → **18 archivos, 192 pruebas**, todas pasan.
+  - Nueva `tests/login.test.ts` (7): token correcto y reinicio del contador, fallo que cuenta, 423 con la contraseña correcta, correo inexistente, 400, 429 por IP y aciertos que no cuentan.
+  - `tests/testDrives.test.ts` (25): ahora con token; 401 sin token y 403 sin rol, en POST y en los dos GET; el `employeeId` del cuerpo se ignora.
+  - `tests/server.test.ts` (4): cabeceras de `helmet` y CORS.
+- **Frontend:** `ng build` sin errores; `ng test` → **24 archivos, 106 pruebas**.
+- **Contra MySQL real** (base `carweb`, cuenta `ana.torres@carweb.test`): 3 fallos → `failed_attempts` 1, 2 y bloqueo; el cuarto intento con la contraseña correcta responde 423; llegan `Access-Control-Allow-Origin: http://localhost:4200` y `nosniff`. La cuenta se desbloqueó al terminar.
+
+### Pendiente
+
+- Correr `sql/migrations/005_login_lockout.sql` en las bases de los demás integrantes.
+- JWT en cookie `httpOnly` en lugar de `sessionStorage` (riesgo de XSS).
+- Bitácora de intentos de inicio de sesión (fecha, IP y resultado) que pide la historia `LogIn`.
+- `POST /spare-parts/:id/stock-movements` deja entrar a Empleados, aunque `stock_movements` exige un Gerente; además, el `INSERT` usa las columnas `staff_id` y `staff_role`, que no existen (`manager_id` y `manager_role`).
+
+---
+
+## 2026-11-28 — Guía de estudio para la presentación final (`docs/GUIA_DE_ESTUDIO.md`)
+
+**Ubicación:** `docs/GUIA_DE_ESTUDIO.md` (no cambia código)
+
+### Qué se hizo
+
+| Cambio | Para qué sirve | Por qué |
+| --- | --- | --- |
+| Guía de estudio del código en 14 secciones: proyecto, recorrido de una petición, tecnologías, arquitectura, base de datos, los 7 flujos, librerías, funciones, seguridad, pruebas, glosario, repaso y diferencias con la documentación | Que cualquier integrante pueda explicar y defender cada pieza en la presentación | Se pidió una guía con las 6 preguntas por pieza (qué es, qué hace, cómo funciona, dónde se usa, qué pasa si se borra y cómo se haría en otra tecnología) |
+| 84 fichas con fragmentos reales del código y un ejemplo mínimo en otra tecnología; 10 diagramas Mermaid | Estudiar con el código a la vista y comparar con algo conocido (Flask, SQLite, JavaScript con `fetch`) | El "porqué" se entiende mejor comparando |
+| Actualizada después del PR #36 (Flujo 4) y de los cambios de seguridad de este mismo día | Que la guía describa el código actual | La primera versión se escribió antes del `git pull` |
+| Sección 13 "Diferencias entre la documentación y el código" | No prometer en la presentación algo que el código no hace | Hay historias sin implementar (flujos 5 a 7) y decisiones distintas a lo planeado (Vitest en vez de Jest, sin cookie `httpOnly`, 15 tablas en vez de 12) |
+
+### Verificación
+
+- Un script comprobó que los 84 fragmentos de código existen en su archivo y dentro de las líneas citadas.
+- Otro revisó que las 858 referencias `archivo:línea` apunten a líneas reales.
+- Los 10 diagramas se validaron con el parser oficial de Mermaid y ningún enlace interno está roto.
+- Las cifras de pruebas (192 backend + 106 frontend) y de cobertura (74.18 % de sentencias) se tomaron de corridas reales del 2026-11-28.
+
+### Pendiente
+
+- Si cambia el código antes de la presentación, actualizar la guía. Las secciones más sensibles son 6, 8, 10 y 13.

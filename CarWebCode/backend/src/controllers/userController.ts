@@ -7,6 +7,11 @@ import type { ResultSetHeader, RowDataPacket } from "mysql2";
 const INVALID_CREDENTIALS = "Invalid email or password.";
 const STAFF_ROLES = ["employee", "manager"] as const;
 
+// Login lockout (LogIn user story): this many consecutive failures lock the account.
+export const MAX_FAILED_LOGINS = 3;
+export const LOCKOUT_MINUTES = 15;
+const ACCOUNT_LOCKED = `Too many failed attempts. The account is locked for ${LOCKOUT_MINUTES} minutes.`;
+
 interface StaffRow extends RowDataPacket {
   staff_id: number;
   name: string;
@@ -127,8 +132,9 @@ export async function updateStaff(req: Request, res: Response): Promise<void> {
 
   try {
     const fields: Array<string | number> = [name.trim(), phone.trim(), email.trim(), role.toLowerCase()];
+    // A new password set by the manager also unlocks the account.
     const passwordSql = typeof password === "string" && password
-      ? ", password_hash = ?"
+      ? ", password_hash = ?, failed_attempts = 0, locked_until = NULL"
       : "";
     if (passwordSql) fields.push(await bcrypt.hash(password, 10));
 
@@ -288,8 +294,10 @@ export async function loginUser(
       return;
     }
 
+    // is_locked uses the database clock, the same one that saved locked_until.
     const [rows] = await pool.execute(
-      `SELECT staff_id, name, email, password_hash, role
+      `SELECT staff_id, name, email, password_hash, role,
+              (locked_until IS NOT NULL AND locked_until > NOW()) AS is_locked
        FROM staff
        WHERE email = ?
        LIMIT 1`,
@@ -298,16 +306,39 @@ export async function loginUser(
 
     const user = (rows as any[])[0];
 
+    // A locked account is rejected before checking the password, even if it is right.
+    if (user && Number(user.is_locked) === 1) {
+      res.status(423).json({ ok: false, message: ACCOUNT_LOCKED });
+      return;
+    }
+
     if (
       !user ||
       !(await bcrypt.compare(password, user.password_hash))
     ) {
+      if (user) {
+        // MySQL evaluates SET from left to right, so both expressions read the old
+        // failed_attempts. The 3rd failure locks the account and restarts the count.
+        await pool.execute(
+          `UPDATE staff
+           SET locked_until = IF(failed_attempts + 1 >= ?, NOW() + INTERVAL ? MINUTE, NULL),
+               failed_attempts = IF(failed_attempts + 1 >= ?, 0, failed_attempts + 1)
+           WHERE staff_id = ?`,
+          [MAX_FAILED_LOGINS, LOCKOUT_MINUTES, MAX_FAILED_LOGINS, user.staff_id]
+        );
+      }
       res.status(401).json({
         ok: false,
         message: INVALID_CREDENTIALS
       });
       return;
     }
+
+    // Only consecutive failures count: a successful login clears them.
+    await pool.execute(
+      "UPDATE staff SET failed_attempts = 0, locked_until = NULL WHERE staff_id = ?",
+      [user.staff_id]
+    );
 
     const role = String(user.role).toLowerCase();
 
