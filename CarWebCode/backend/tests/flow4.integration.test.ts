@@ -499,6 +499,20 @@ describe.skipIf(!dbReady)("Flow 4 on MySQL (carweb_test)", () => {
       expect((await one("SELECT status FROM cars WHERE car_id = 1"))["status"]).toBe("Available");
     });
 
+    it("D3 a purchase appointment cannot be moved past the end of the 72-hour reservation", async () => {
+      // At least 3 hours away, so the "2 hours before" rule of the appointment flow does not answer first.
+      const slot = (await freeSlots(1)).find((s) => new Date(s.replace(" ", "T")).getTime() > Date.now() + 3 * HOUR);
+      const created = await request(app).post("/api/v1/purchase-requests").send(purchaseBody({ appointmentDatetime: slot }));
+      expect(created.status).toBe(201);
+      const p = created.body as { appointmentId: number; manageToken: string };
+
+      const res = await request(app).patch(`/api/v1/appointments/${p.appointmentId}/modify`)
+        .send({ token: p.manageToken, newDatetime: slotAfter72Hours().slice(0, 16) });
+
+      expect(res.status).toBe(422);
+      expect(res.body.message).toContain("reserved until");
+    });
+
     it("T4.21 when the employee rejects the purchase appointment, the request is cancelled and the car freed", async () => {
       const p = await purchased();
 

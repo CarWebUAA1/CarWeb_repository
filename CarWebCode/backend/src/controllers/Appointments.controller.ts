@@ -128,7 +128,7 @@ export class AppointmentsController {
             await connection.beginTransaction();
 
             const [rows] = await connection.execute<RowDataPacket[]>(
-                "select client_email, employee_id, car_id, status, DATE_FORMAT(appointment_datetime, '%Y-%m-%d %H:%i:%s') as appointment_datetime from appointments where appointment_id = ? and manage_token_hash = SHA2(?, 256) for update",
+                "select client_email, employee_id, car_id, status, appointment_type, DATE_FORMAT(appointment_datetime, '%Y-%m-%d %H:%i:%s') as appointment_datetime from appointments where appointment_id = ? and manage_token_hash = SHA2(?, 256) for update",
                 [id, token.trim()],
             );
             const appointment = rows[0];
@@ -144,6 +144,20 @@ export class AppointmentsController {
                 await connection.rollback();
                 res.status(409).json({ message: `an appointment with status ${appointment["status"]} cannot be modified` });
                 return;
+            }
+
+            //D3: a purchase appointment must stay within the 72 hours the car is reserved
+            if (appointment["appointment_type"] === "Purchase") {
+                const [reservations] = await connection.execute<RowDataPacket[]>(
+                    "select DATE_FORMAT(reserved_until, '%Y-%m-%d %H:%i:%s') as reserved_until from trades where appointment_id = ? and is_active = TRUE and trade_type = 'Purchase' and reserved_until is not null",
+                    [id],
+                );
+                const reservedUntil: string | undefined = reservations[0]?.["reserved_until"];
+                if (reservedUntil && newSlot > reservedUntil) {
+                    await connection.rollback();
+                    res.status(422).json({ message: `your car is reserved until ${reservedUntil}; please choose a time before then` });
+                    return;
+                }
             }
 
             const previousSlot: string = appointment["appointment_datetime"];
