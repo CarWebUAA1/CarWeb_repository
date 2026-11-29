@@ -16,6 +16,13 @@
         <strong>{{ r.estimatedPrice | currency: 'MXN' : 'symbol-narrow' : '1.0-0' }}</strong> ({{ r.label }}).
         An employee will review it before your evaluation.
       </p>
+      <app-price-breakdown [breakdown]="r.breakdown" caption="How we estimated it" />
+      <h3 class="mt-5 mb-2 text-base">Please bring to your evaluation</h3>
+      <ul class="documents mt-0 mb-4 list-disc pl-6">
+        @for (d of r.documents; track d) {
+          <li>{{ d }}</li>
+        }
+      </ul>
       @if (manage(); as link) {
         <a class="btn" [routerLink]="link.path" [queryParams]="link.query">See my appointment and request</a>
       }
@@ -81,9 +88,9 @@
           <div class="ws-field"><label for="version">Version</label><input id="version" formControlName="version" placeholder="e.g. Sport 2.0" /></div>
           <div class="ws-field">
             <label for="mileage">Mileage (km)</label>
-            <input id="mileage" type="number" formControlName="mileage" min="1" step="1" />
+            <input id="mileage" type="number" formControlName="mileage" min="0" step="1" />
             @if (carForm.controls.mileage.touched && carForm.controls.mileage.invalid) {
-              <span class="ws-error">Must be a positive number.</span>
+              <span class="ws-error">Must be a whole number of 0 or more.</span>
             }
           </div>
           <div class="ws-field">
@@ -105,10 +112,9 @@
         </form>
 
         @if (estimate(); as e) {
-          <p class="estimate mx-0 mt-5 mb-0 flex flex-wrap items-baseline gap-3 rounded-lg bg-slate-light px-4 py-[0.85rem]" role="status">
-            <span class="text-[1.6rem] font-bold">{{ e.estimatedPrice | currency: 'MXN' : 'symbol-narrow' : '1.0-0' }}</span>
-            <span class="font-semibold text-text-muted">{{ e.label }}</span>
-          </p>
+          <div class="estimate mt-5 rounded-lg bg-slate-light px-4 py-[0.85rem]" role="status">
+            <app-price-breakdown [breakdown]="e.breakdown" caption="Your estimate" />
+          </div>
         }
       </section>
     }
@@ -125,8 +131,12 @@
               <span class="ws-error">The VIN has 17 letters and numbers, without I, O or Q.</span>
             }
           </div>
+          <div class="ws-field">
+            <label for="plates">Plates (optional)</label>
+            <input id="plates" maxlength="10" [value]="plates()" (input)="plates.set($any($event.target).value)" />
+          </div>
           <div class="ws-field ws-field--wide">
-            <label for="photos">Photos (3 to 5, JPG or PNG, up to 5 MB each)</label>
+            <label for="photos">Photos (3 to 10, JPG or PNG, up to 5 MB each)</label>
             <input id="photos" type="file" accept="image/jpeg,image/png" multiple (change)="pickPhotos($any($event.target))" />
             @if (photoError(); as p) {
               <span class="ws-error" role="alert">{{ p }}</span>

@@ -1,0 +1,127 @@
+<app-site-header />
+
+<main class="ws-page max-w-[860px]">
+  <a class="ws-back" [routerLink]="['/cars', carId()]">
+    <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Back to the car
+  </a>
+  <h1>Request to buy</h1>
+
+  @if (car.value(); as c) {
+    <p class="ws-intro">
+      <strong>{{ c.brand }} {{ c.model }} {{ c.year }}</strong> · {{ c.color }}. We keep it for you for 72 hours while you
+      come to your appointment.
+    </p>
+  }
+
+  @if (result(); as r) {
+    <section class="ws-panel confirmation" role="status">
+      <h2><i class="fa-solid fa-circle-check text-[#1d5b2c]" aria-hidden="true"></i> Your request #{{ r.tradeId }} was sent</h2>
+      <p>
+        The {{ r.car.brand }} {{ r.car.model }} {{ r.car.year }} is reserved for you until
+        <strong>{{ toDate(r.reservedUntil) | date: 'EEEE, MMMM d · h:mm a' }}</strong>.
+      </p>
+      <p>
+        Your appointment: <strong>{{ toDate(r.appointmentDatetime) | date: 'EEEE, MMMM d, y · h:mm a' }}</strong>
+        ({{ r.paymentMethod }}).
+      </p>
+      <app-price-breakdown [breakdown]="r.breakdown" />
+      <h3 class="mt-5 mb-2 text-base">Please bring</h3>
+      <ul class="documents m-0 list-disc pl-6">
+        @for (d of r.documents; track d) {
+          <li>{{ d }}</li>
+        }
+      </ul>
+      <p class="ws-note mt-4">
+        We sent you an email with the link to see or cancel your request.
+        @if (manage(); as link) {
+          You can also keep <a [routerLink]="link.path" [queryParams]="link.query">this link</a>.
+        }
+      </p>
+    </section>
+  } @else {
+    @if (error(); as e) {
+      <p class="ws-message ws-message--error" role="alert">{{ e }}</p>
+    }
+
+    <form class="flex flex-col gap-6" [formGroup]="form" (submit)="submit($event)">
+      <section class="ws-panel mb-0" aria-labelledby="price-title">
+        <h2 id="price-title">1. How you pay</h2>
+        <div class="ws-tabs" role="radiogroup" aria-label="Payment method">
+          @for (m of paymentMethods; track m) {
+            <label class="btn btn--ghost btn--small has-checked:border-primary has-checked:bg-inferno-tint has-checked:text-inferno-dark has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary">
+              <input class="sr-only" type="radio" formControlName="paymentMethod" [value]="m" />
+              {{ m }}
+            </label>
+          }
+        </div>
+
+        @if (quote.value(); as q) {
+          <app-price-breakdown [breakdown]="q" />
+        } @else if (quoteError(); as e) {
+          <p class="ws-message ws-message--error" role="alert">{{ e }}</p>
+        } @else {
+          <p class="ws-note">Calculating the price…</p>
+        }
+      </section>
+
+      <section class="ws-panel mb-0" aria-labelledby="slot-title">
+        <h2 id="slot-title">2. Your appointment</h2>
+        <div class="ws-field">
+          <label for="slot">Date and time (within the next 72 hours)</label>
+          @if (slots.value(); as list) {
+            @if (list.length) {
+              <select id="slot" formControlName="appointmentDatetime">
+                <option value="" disabled>Choose a time</option>
+                @for (s of list; track s) {
+                  <option [value]="s">{{ toDate(s) | date: 'EEE MMM d · h:mm a' }}</option>
+                }
+              </select>
+            } @else {
+              <p class="ws-note">There are no free times in the next 72 hours. Please call the dealership.</p>
+            }
+          } @else if (slots.error()) {
+            <p class="ws-note" role="alert">This car is no longer available.</p>
+          }
+          @if (form.controls.appointmentDatetime.touched && form.controls.appointmentDatetime.invalid) {
+            <span class="ws-error">Choose a time.</span>
+          }
+        </div>
+      </section>
+
+      <section class="ws-panel mb-0" aria-labelledby="contact-title">
+        <h2 id="contact-title">3. Your contact data</h2>
+        <div class="ws-form">
+          <div class="ws-field">
+            <label for="client-name">Full name</label>
+            <input id="client-name" formControlName="clientName" autocomplete="name" />
+            @if (form.controls.clientName.touched && form.controls.clientName.invalid) {
+              <span class="ws-error">Between 2 and 100 characters.</span>
+            }
+          </div>
+          <div class="ws-field">
+            <label for="client-phone">Phone</label>
+            <input id="client-phone" formControlName="clientPhone" autocomplete="tel" inputmode="tel" />
+            @if (form.controls.clientPhone.touched && form.controls.clientPhone.invalid) {
+              <span class="ws-error">10 to 15 digits.</span>
+            }
+          </div>
+          <div class="ws-field">
+            <label for="client-email">Email</label>
+            <input id="client-email" type="email" formControlName="clientEmail" autocomplete="email" />
+            @if (form.controls.clientEmail.touched && form.controls.clientEmail.invalid) {
+              <span class="ws-error">Enter a valid email address.</span>
+            }
+          </div>
+        </div>
+      </section>
+
+      <div class="ws-actions">
+        <button type="submit" class="btn" [disabled]="busy() || !quote.value()">
+          {{ busy() ? 'Sending…' : 'Confirm my request' }}
+        </button>
+      </div>
+    </form>
+  }
+</main>
+
+<app-site-footer />

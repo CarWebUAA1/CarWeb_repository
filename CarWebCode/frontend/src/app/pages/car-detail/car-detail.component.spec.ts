@@ -61,15 +61,24 @@ describe('CarDetailComponent', () => {
     expect(el.querySelector('.specs')?.textContent).toContain('CVT');
     expect(el.querySelectorAll('.gallery__thumb')).toHaveLength(2);
     const buttons = Array.from(el.querySelectorAll<HTMLButtonElement>('app-button button'));
-    expect(buttons.map((b) => b.textContent?.trim())).toEqual(['Schedule appointment', 'Buy']);
-    // An available car can get appointments; buying online is not built yet.
-    expect(buttons.map((b) => b.disabled)).toEqual([false, true]);
+    expect(buttons.map((b) => b.textContent?.trim())).toEqual(['Schedule appointment']);
+    expect(buttons[0]?.disabled).toBe(false);
+    // An available car can be requested (US-09).
+    const buy = el.querySelector<HTMLAnchorElement>('.buy-link');
+    expect(buy?.textContent?.trim()).toBe('Request to buy');
+    expect(buy?.getAttribute('href')).toMatch(/^\/cars\/\d+\/buy$/);
     expect(el.querySelector('.detail__warning')).toBeNull();
   });
 
   it('warns when the car is no longer available', async () => {
     const el = await render(car({ status: 'Sold', isAvailable: false }));
     expect(el.querySelector('.detail__warning')?.textContent).toContain('no longer available');
+    expect(el.querySelector('.buy-link')).toBeNull();
+    const buttons = Array.from(el.querySelectorAll<HTMLButtonElement>('app-button button'));
+    expect(buttons.map((b) => [b.textContent?.trim(), b.disabled])).toEqual([
+      ['Schedule appointment', true],
+      ['Request to buy', true],
+    ]);
   });
 
   it('shows a not-found message for a missing car', async () => {

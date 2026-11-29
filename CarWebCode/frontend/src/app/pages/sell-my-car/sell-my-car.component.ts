@@ -4,6 +4,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
+import { PriceBreakdownComponent } from '../../components/price-breakdown/price-breakdown.component';
 import { SiteFooterComponent } from '../../components/site-footer/site-footer.component';
 import { SiteHeaderComponent } from '../../components/site-header/site-header.component';
 import {
@@ -19,7 +20,7 @@ import { dateToInput, daysFromNow, inputToSql, isBusinessHours } from '../../uti
 import { apiErrorText } from '../../utils/http-error';
 
 export const MIN_PHOTOS = 3;
-export const MAX_PHOTOS = 5;
+export const MAX_PHOTOS = 10;
 export const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 const PHOTO_TYPES = ['image/jpeg', 'image/png'];
 
@@ -48,13 +49,13 @@ function readAsDataUrl(file: File): Promise<string> {
 }
 
 /**
- * Offer my car for sale (US-19). Customers have no account, so the request hangs from a
+ * Offer my car for sale (US-10). Customers have no account, so the request hangs from a
  * "Sale evaluation" appointment: step 1 books it (or reuses the one in the link), step 2
  * gets the estimate, step 3 sends the photos and accepts the estimate.
  */
 @Component({
   selector: 'app-sell-my-car',
-  imports: [CurrencyPipe, ReactiveFormsModule, RouterLink, SiteHeaderComponent, SiteFooterComponent],
+  imports: [CurrencyPipe, PriceBreakdownComponent, ReactiveFormsModule, RouterLink, SiteHeaderComponent, SiteFooterComponent],
   templateUrl: './sell-my-car.component.html',
   host: { class: 'flex min-h-dvh flex-col' },
 })
@@ -91,13 +92,14 @@ export class SellMyCarComponent {
     model: ['', [Validators.required, Validators.maxLength(50)]],
     year: [this.currentYear, [Validators.required, Validators.min(1990), Validators.max(this.currentYear)]],
     version: ['', [Validators.required, Validators.maxLength(50)]],
-    mileage: [0, [Validators.required, Validators.min(1), Validators.max(1000000)]],
+    mileage: [0, [Validators.required, Validators.min(0), Validators.max(1000000)]],
     fuelType: this.fb.nonNullable.control<CarOffer['fuelType']>('Gasoline'),
     transmission: this.fb.nonNullable.control<CarOffer['transmission']>('Automatic'),
     color: ['', [Validators.required, Validators.maxLength(30)]],
   });
 
   protected readonly vin = signal('');
+  protected readonly plates = signal('');
   protected readonly photos = signal<PhotoPreview[]>([]);
   protected readonly photoError = signal<string | null>(null);
   protected readonly acceptEstimate = signal(false);
@@ -203,6 +205,7 @@ export class SellMyCarComponent {
         appointmentId: id,
         token,
         vin: this.vin().trim().toUpperCase(),
+        ...(this.plates().trim() ? { plates: this.plates().trim() } : {}),
         photos: this.photos().map((p) => p.dataUrl),
         acceptEstimate: true,
       })

@@ -20,6 +20,11 @@ export const routes: Routes = [
       import('./pages/car-detail/car-detail.component').then((m) => m.CarDetailComponent),
   },
   {
+    path: 'cars/:id/buy',
+    title: 'Request to buy | CarWeb',
+    loadComponent: () => import('./pages/buy-car/buy-car.component').then((m) => m.BuyCarComponent),
+  },
+  {
     path: 'sell-my-car',
     title: 'Sell your car | CarWeb',
     loadComponent: () =>

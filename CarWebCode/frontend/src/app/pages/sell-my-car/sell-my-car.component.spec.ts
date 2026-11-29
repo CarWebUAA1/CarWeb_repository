@@ -2,18 +2,34 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { PriceBreakdown } from '../../models/price-breakdown.model';
 import { MAX_PHOTO_BYTES, SellMyCarComponent, checkPhotos } from './sell-my-car.component';
+
+const ESTIMATE: PriceBreakdown = {
+  basePrice: 247000,
+  adjustments: [],
+  charges: [],
+  discounts: [{ concept: 'Dealership purchase margin', amount: 37050 }],
+  mileageAdjustment: 0,
+  damageAdjustment: 0,
+  totalCharges: 0,
+  totalDiscounts: 37050,
+  finalPrice: 209950,
+  isEstimate: true,
+  currency: 'MXN',
+};
 
 const jpg = (size = 1000) => ({ type: 'image/jpeg', size });
 
 describe('checkPhotos', () => {
-  it('accepts 3 to 5 JPG or PNG photos of up to 5 MB', () => {
+  it('accepts 3 to 10 JPG or PNG photos of up to 5 MB', () => {
     expect(checkPhotos([jpg(), jpg(), { type: 'image/png', size: MAX_PHOTO_BYTES }])).toBeNull();
+    expect(checkPhotos(Array.from({ length: 10 }, () => jpg()))).toBeNull();
   });
 
   it('rejects too few or too many photos', () => {
-    expect(checkPhotos([jpg(), jpg()])).toContain('between 3 and 5');
-    expect(checkPhotos([jpg(), jpg(), jpg(), jpg(), jpg(), jpg()])).toContain('between 3 and 5');
+    expect(checkPhotos([jpg(), jpg()])).toContain('between 3 and 10');
+    expect(checkPhotos(Array.from({ length: 11 }, () => jpg()))).toContain('between 3 and 10');
   });
 
   it('rejects other formats and big files', () => {
@@ -91,9 +107,55 @@ describe('SellMyCarComponent', () => {
 
     const request = http.expectOne('/api/v1/sale-offers/estimate');
     expect(request.request.body).toMatchObject({ brand: 'Mazda', model: '3', year: 2020, mileage: 45000 });
-    request.flush({ estimatedPrice: 210000, label: 'Estimated – subject to inspection' });
+    request.flush({ estimatedPrice: 209950, label: 'Estimated – subject to inspection', breakdown: ESTIMATE });
     fixture.detectChanges();
     expect(el.querySelector('.estimate')?.textContent).toContain('Estimated – subject to inspection');
+    expect(el.querySelector('.estimate')?.textContent).toContain('Dealership purchase margin');
+    expect(el.querySelector('.estimate')?.textContent).toContain('$209,950.00');
     expect(el.querySelector('#vin')).not.toBeNull();
+  });
+
+  it('cannot send the offer with fewer than 3 photos or without accepting the estimate', async () => {
+    await render({ appointment: '12', token: 'tok' });
+    type('#brand', 'Mazda');
+    type('#model', '3');
+    type('#version', 'Sport');
+    type('#mileage', '45000');
+    type('#color', 'Red');
+    el.querySelector<HTMLFormElement>('main form')!.dispatchEvent(new Event('submit'));
+    http.expectOne('/api/v1/sale-offers/estimate').flush({ estimatedPrice: 209950, label: 'x', breakdown: ESTIMATE });
+    fixture.detectChanges();
+
+    type('#vin', '1HGBH41JXMN109186');
+    const component = fixture.componentInstance as unknown as {
+      photos: { set(v: { name: string; dataUrl: string }[]): void };
+      acceptEstimate: { set(v: boolean): void };
+    };
+    const photo = (name: string) => ({ name, dataUrl: 'data:image/jpeg;base64,/9j/' });
+    const send = () => Array.from(el.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent?.includes('Send my sale request'))!;
+
+    component.photos.set([photo('a'), photo('b')]);
+    component.acceptEstimate.set(true);
+    fixture.detectChanges();
+    expect(send().disabled).toBe(true); // only 2 photos
+
+    component.photos.set([photo('a'), photo('b'), photo('c')]);
+    component.acceptEstimate.set(false);
+    fixture.detectChanges();
+    expect(send().disabled).toBe(true); // estimate not accepted
+
+    component.acceptEstimate.set(true);
+    fixture.detectChanges();
+    expect(send().disabled).toBe(false);
+    send().click();
+
+    const request = http.expectOne('/api/v1/sale-offers');
+    expect(request.request.body).toMatchObject({ appointmentId: 12, token: 'tok', vin: '1HGBH41JXMN109186', acceptEstimate: true });
+    // The browser never sends a price.
+    expect(Object.keys(request.request.body).some((key) => /price/i.test(key))).toBe(false);
+    request.flush({ message: 'ok', tradeId: 9, carId: 40, status: 'In progress', estimatedPrice: 209950, label: 'x', breakdown: ESTIMATE,
+      documents: ['Official ID', 'Proof of address', 'Invoice or title', 'Registration card', 'No-debt proof'] });
+    fixture.detectChanges();
+    expect(el.querySelectorAll('.documents li')).toHaveLength(5);
   });
 });

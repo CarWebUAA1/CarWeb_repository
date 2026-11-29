@@ -1,4 +1,5 @@
-// Mirrors backend/src/controllers/SaleOffers.controller.ts and validators/carOffer.ts.
+// Mirrors backend/src/services/saleOffer.service.ts and validators/carOffer.ts.
+import { PriceBreakdown } from './price-breakdown.model';
 
 export const FUEL_TYPES = ['Gasoline', 'Diesel', 'Hybrid', 'Electric'] as const;
 export const TRANSMISSIONS = ['Manual', 'Automatic'] as const;
@@ -22,13 +23,17 @@ export interface EstimateResponse {
   estimatedPrice: number;
   /** "Estimated – subject to inspection" */
   label: string;
+  /** How the estimate was calculated (US-11). */
+  breakdown: PriceBreakdown;
 }
 
 export interface CreateSaleOfferRequest extends CarOffer {
   appointmentId: number;
   token: string;
   vin: string;
-  /** 3 to 5 "data:image/jpeg;base64,..." or "data:image/png;base64,..." */
+  /** Optional, up to 10 characters. */
+  plates?: string;
+  /** 3 to 10 "data:image/jpeg;base64,..." or "data:image/png;base64,..." */
   photos: string[];
   acceptEstimate: true;
 }
@@ -40,6 +45,9 @@ export interface CreateSaleOfferResponse {
   status: string;
   estimatedPrice: number;
   label: string;
+  breakdown: PriceBreakdown;
+  /** Documents the customer must bring to the evaluation. */
+  documents: string[];
 }
 
 export interface UpdateListingPriceResponse {

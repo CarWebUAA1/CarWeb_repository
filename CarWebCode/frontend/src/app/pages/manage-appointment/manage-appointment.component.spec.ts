@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { ManagedAppointment } from '../../models/appointment.model';
+import { CustomerRequest } from '../../models/trade-request.model';
 import { ManageAppointmentComponent } from './manage-appointment.component';
 
 const TOKEN = 'abc123';
@@ -87,5 +88,100 @@ describe('ManageAppointmentComponent', () => {
     await render(TOKEN, { ...APPOINTMENT, canModify: false });
     expect(el.querySelector('#new-datetime')).toBeNull();
     expect(el.textContent).toContain('call the dealership');
+  });
+
+  describe('with a purchase request', () => {
+    const PURCHASE: ManagedAppointment = { ...APPOINTMENT, appointmentType: 'Purchase', carId: 1, car: 'Toyota Corolla 2020' };
+    const REQUEST: CustomerRequest = {
+      tradeId: 9,
+      tradeType: 'Purchase',
+      status: 'In progress',
+      paymentMethod: 'Cash',
+      reservedUntil: '2026-11-30 10:00:00',
+      price: 246050,
+      estimatedPrice: null,
+      listingPrice: 255000,
+      car: { brand: 'Toyota', model: 'Corolla', year: 2020, photos: [] },
+      appointment: { appointmentId: 5, appointmentType: 'Purchase', appointmentDatetime: '2026-11-28 10:00:00', status: 'Pending' },
+      breakdown: {
+        basePrice: 245000, adjustments: [], charges: [{ concept: 'Charges', amount: 3500 }], discounts: [{ concept: 'Discounts', amount: 2450 }],
+        mileageAdjustment: 0, damageAdjustment: 0, totalCharges: 3500, totalDiscounts: 2450, finalPrice: 246050, isEstimate: false, currency: 'MXN',
+      },
+      documents: [
+        { documentType: 'Official ID', status: 'Pending' },
+        { documentType: 'Proof of address', status: 'Pending' },
+      ],
+      canCancel: true,
+    };
+
+    // Not the shared render(): whenStable() would wait for the request below, still unanswered.
+    async function renderPurchase() {
+      TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])] });
+      fixture = TestBed.createComponent(ManageAppointmentComponent);
+      http = TestBed.inject(HttpTestingController);
+      fixture.componentRef.setInput('id', '5');
+      fixture.componentRef.setInput('token', TOKEN);
+      fixture.detectChanges();
+      http.expectOne('/api/v1/appointments/5/manage').flush(PURCHASE);
+      // Lets the appointment resource settle so the request resource starts.
+      await new Promise((resolve) => setTimeout(resolve));
+      fixture.detectChanges();
+      const request = http.expectOne('/api/v1/appointments/5/request');
+      expect(request.request.headers.get('X-Manage-Token')).toBe(TOKEN);
+      request.flush(REQUEST);
+      await fixture.whenStable();
+      fixture.detectChanges();
+      el = fixture.nativeElement;
+    }
+
+    /** Answers every reload the page sends after an action (the appointment and its request). */
+    async function answerReloads(appointment: ManagedAppointment, request: CustomerRequest) {
+      for (let round = 0; round < 3; round++) {
+        fixture.detectChanges();
+        http.match('/api/v1/appointments/5/manage').forEach((r) => r.flush(appointment));
+        http.match('/api/v1/appointments/5/request').forEach((r) => r.flush(request));
+        await new Promise((resolve) => setTimeout(resolve));
+      }
+      await fixture.whenStable();
+      fixture.detectChanges();
+    }
+
+    it('shows the request, its price breakdown and the documents to bring', async () => {
+      await renderPurchase();
+
+      const section = el.querySelector('.request')!;
+      expect(section.textContent).toContain('Your purchase request #9');
+      expect(section.textContent).toContain('$246,050.00');
+      expect(section.querySelectorAll('.documents li')).toHaveLength(2);
+      expect(el.textContent).toContain('Cancelling the appointment also cancels your request');
+    });
+
+    it('asks for confirmation before cancelling the request', async () => {
+      await renderPurchase();
+      const button = (text: string) => Array.from(el.querySelectorAll<HTMLButtonElement>('.request button')).find((b) => b.textContent?.includes(text))!;
+
+      button('Cancel request').click();
+      fixture.detectChanges();
+      http.expectNone('/api/v1/appointments/5/request/cancel');
+      expect(el.querySelector('.cancel-confirmation')?.textContent).toContain('The car goes back to the catalog');
+
+      button('Yes, cancel my request').click();
+      const cancel = http.expectOne('/api/v1/appointments/5/request/cancel');
+      expect(cancel.request.body).toEqual({ token: TOKEN, confirm: true });
+      cancel.flush({ tradeId: 9, status: 'Cancelled', carReleased: true });
+      await answerReloads(
+        { ...PURCHASE, status: 'Cancelled', canCancel: false, canModify: false },
+        { ...REQUEST, status: 'Cancelled', canCancel: false },
+      );
+
+      expect(el.textContent).toContain('Your request and its appointment were cancelled.');
+      expect(el.querySelector('.request')?.textContent).not.toContain('Cancel request');
+    });
+  });
+
+  it('does not ask for a request when the appointment has none', async () => {
+    await render(TOKEN, { ...APPOINTMENT, appointmentType: 'Viewing', carId: 1 });
+    http.expectNone('/api/v1/appointments/5/request');
+    expect(el.querySelector('.request')).toBeNull();
   });
 });
