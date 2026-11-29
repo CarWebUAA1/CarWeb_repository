@@ -1529,3 +1529,131 @@ Es el mismo criterio de `employee-appointments` (`homeLink()` según el rol). Se
 ### Verificación
 
 `ng build` sin errores ni advertencias; `ng test` → **22 archivos, 95 pruebas**, todas pasan. No se revisó en el navegador.
+
+
+---
+
+## 2026-11-28 — Flujo funcional 4: solicitud de compra, oferta de venta y desglose de precio (US-09, US-10, US-11)
+
+Rama: `flow-4-purchase-sale-price` (sale de `Development`, un commit por paso).
+
+### Qué se hizo
+
+**Base de datos**
+- `trades.payment_method` ENUM('Cash','Bank transfer','Financing'): obligatorio en compras (lo valida el backend), `NULL` en ventas. Está en `sql/schema.sql` y en la migración nueva `sql/migrations/004_flow4_payment_method.sql`. **Cada integrante debe correr la migración** en su base `carweb`, o la compra responde 500.
+
+**Motor de precios (US-11)**
+- `src/config/pricing.ts`: las reglas con valores de ejemplo (kilometraje esperado 15,000 km/año; −0.5 % por cada 1,000 km de más con tope −20 %; llantas Fair −2 % y Poor −5 %; cargo administrativo $3,500; comisión por financiamiento 2 %; descuento de contado 1 %; margen de compra 15 % en ventas). El equipo las ajusta ahí con el cliente.
+- `src/services/pricing.engine.ts`: `calculatePrice()` es una función **pura**: no lee la base ni el reloj. Calcula en centavos y redondea al final. `final = base + kilometraje + (llantas + daños) + cargos − descuentos`. Sin precio base, o con resultado ≤ 0, lanza `PriceNotAvailableError` (422).
+- `src/services/pricing.service.ts`:
+  - `quoteCar` cotiza un auto del catálogo.
+  - `estimateOffer` estima el auto de un cliente: promedio de `base_price` de los autos con la misma marca, modelo y año.
+  - `saveBreakdown` guarda el desglose dentro de la transacción que recibe.
+  - `recalculateForTrade` queda lista para la inspección del flujo 5; ningún endpoint la usa todavía.
+- `src/services/managerAlert.service.ts`: si no hay precio, correo y notificación a todos los gerentes, máximo una vez cada 24 h por auto o por marca, modelo y año.
+
+**Correo y log (no existían)**
+- `src/services/mailer.ts`: cola con 3 reintentos. Hoy **no envía correos reales**: `LogMailer` solo escribe en el log el destinatario enmascarado (`s***@example.com`) y el asunto. Para conectar SMTP basta con una clase con el mismo `send()` y `setMailer()` al arrancar. Los correos se encolan **después** del commit.
+- `src/utils/logger.ts`: `logEvent()` escribe una línea JSON con la fecha de Ciudad de México y solo ids y montos. Eventos: `trade.purchase_requested`, `trade.sale_offered`, `trade.cancelled_by_client`, `trade.reservation_expired`. El "ClientId" es el `appointmentId` (el cliente no tiene cuenta).
+
+**Solicitud de compra (US-09)**
+- `src/services/purchaseRequest.service.ts`. En una sola transacción:
+  1. Calcula el precio en el servidor.
+  2. Revisa que la cita caiga dentro de las 72 h, con el reloj de MySQL.
+  3. Aparta el auto con **un solo `UPDATE … WHERE status = 'Available'`**: si cambió 0 filas, otro cliente lo apartó y responde 409.
+  4. Revisa el horario.
+  5. Asigna al empleado con menos operaciones activas (503 si no hay).
+  6. Crea la cita `Purchase`, la operación (`reserved_until = NOW() + 72 h`, `listing_price` = `sale_price` del auto), el desglose, los 2 documentos y la notificación.
+- Las claves UNIQUE (`uq_trades_active_car_id`, `uq_appointments_client_email_datetime`) son la segunda barrera y se traducen en 409.
+- Máximo **3 operaciones activas por correo** (sin distinguir mayúsculas). La cuarta responde 409.
+- Un campo que no se esperaba (`price`, `finalPrice`…) responde 400.
+- **Límite por IP** con `express-rate-limit`: 10 POST cada 15 min en `/purchase-requests` y `/sale-offers`. No se aplica mientras corren las pruebas.
+- Al mover una cita de compra (*modify*), la nueva fecha no puede pasar de `reserved_until` (422).
+
+**Oferta de venta (US-10), adaptada a lo que ya existía**
+- Se conservó el flujo del equipo: primero se agenda la cita *Sale evaluation*, luego se manda la oferta con su token (fotos en base64). También se conservó el cambio de precio pedido (+10 %, cada 24 h).
+- Lo nuevo:
+  - El estimado sale del motor de precios, con desglose.
+  - Se guardan `price_breakdowns` y los **5 documentos**.
+  - Se aplica el límite de 3 operaciones por correo.
+  - Se aceptan de 3 a **10** fotos. Una foto de más de 5 MB responde **413**; una que no es JPG/PNG real, 400.
+  - Las fotos se guardan con nombres aleatorios (`randomUUID`).
+  - El kilometraje puede ser 0, y se agregaron placas opcionales.
+  - Si no hay empleados, responde 503.
+  - Correos y log.
+- La lógica pasó del controlador a `src/services/saleOffer.service.ts`.
+
+**Ver y cancelar la solicitud, y D9**
+- `GET /appointments/:id/request` (encabezado `X-Manage-Token`) y `PATCH /appointments/:id/request/cancel` (`{ token, confirm: true }`).
+- `cancelLinkedTrade()` en `trade.repository.ts`: cuando la cita se cancela (cliente) o se rechaza o cancela (empleado), la operación ligada se cancela en la **misma transacción** y el auto apartado vuelve a `Available`.
+- `GET /trades/:id`: solo personal, con los datos del cliente y el desglose.
+
+**Tarea de 72 h** (`src/jobs/reservationExpiry.job.ts`)
+- Se exporta `releaseExpiredReservations()`.
+- Cada operación vencida se libera en su propia transacción: operación `Cancelled`, auto `Available` y cita `Cancelled` con el motivo "Reservation expired (72 h)".
+- No toca las operaciones cuya cita ya está `Completed` (D4).
+- Después manda los correos y escribe el log.
+- Correrla dos veces no cambia nada la segunda vez.
+- No arranca con `NODE_ENV=test`.
+
+**Frontend**
+- `PriceBreakdownComponent` (`components/price-breakdown`): tabla con cada línea y su signo, el precio final destacado y la etiqueta "Estimated – subject to inspection" cuando es estimado.
+- `/cars/:id/buy` (nueva):
+  - Elegir la forma de pago: el desglose se vuelve a pedir al API en cada cambio.
+  - Elegir un horario de las próximas 72 h y capturar los datos de contacto.
+  - Al terminar, muestra la confirmación con la cita, los documentos y el enlace.
+  - Un 409 muestra "This car was just reserved by someone else."
+- El botón **Buy** del detalle del auto ahora es **Request to buy** y lleva a esa página.
+- `/sell-my-car`: muestra el desglose del estimado, acepta de 3 a 10 fotos y placas, y al final lista los documentos.
+- `/appointments/:id/manage`: si la cita tiene una solicitud, muestra su estado, el desglose, los documentos y **Cancel request** (con un paso de confirmación).
+- Servicios nuevos: `PricingService`, `PurchaseRequestService`, `TradeRequestService`.
+
+### Endpoints (todos bajo `/api/v1`)
+
+| Método | Ruta | Acceso |
+|---|---|---|
+| GET | `/cars/:id/quote?paymentMethod=` | Público |
+| GET | `/purchase-requests/slots?carId=` | Público |
+| POST | `/purchase-requests` | Público (límite por IP) |
+| POST | `/sale-offers/estimate` | Público |
+| POST | `/sale-offers` (JSON con fotos en base64) | Público (límite por IP) |
+| GET | `/appointments/:id/request` + `X-Manage-Token` | Dueño del enlace |
+| PATCH | `/appointments/:id/request/cancel` | Dueño del enlace |
+| GET | `/trades/:id` | Employee, Manager |
+
+### Por qué así (diferencias con el prompt del flujo 4)
+
+- **Vitest, TypeScript, express-validator y JWT en `Authorization: Bearer`**: es lo que usa el proyecto. El prompt suponía Jest, JavaScript, zod y cookies.
+- **Solo se agregó `express-rate-limit`**:
+  - `multer` no hace falta: las fotos siguen en base64.
+  - `file-type` tampoco: `photo.util.ts` ya revisa los primeros bytes de JPG y PNG.
+  - En lugar de `node-cron`, se sigue usando el `setInterval` existente, cada 5 min en vez de 15.
+- **US-10 se adaptó en lugar de reescribirse**: la cita se crea antes que la oferta, así que no es una sola transacción con el auto como pide D1. El VIN se pide al enviar la oferta, no al estimar. Se conservó la regla del equipo de no comprar en línea autos de menos de $20,000.
+- **El enlace del cliente cuelga de `/appointments/:id/…`**, como el resto de "administrar mi cita", en lugar de `/requests/:token`. Así el token nunca va en la URL del API: va en un encabezado o en el cuerpo.
+- **La respuesta de la compra incluye `manageToken`**: como todavía no hay correo real, la pantalla muestra el enlace (igual que al agendar una cita).
+- **D9 también aplica a las ventas**: cancelar o rechazar la cita de evaluación cancela la oferta. Solo en compras se libera un auto.
+- **El desglose guardado solo tiene totales** (`price_breakdowns` no tiene columnas por línea). Al consultarlo después, los cargos se muestran como una sola línea "Charges" y los descuentos como "Discounts".
+- **El horario no se revisa con `SELECT … FOR UPDATE`**: un bloqueo ahí bloquea huecos del índice, y dos compras simultáneas de autos distintos podían quedar en *deadlock*. El orden es: primero se aparta el auto (bloqueo de fila), luego se revisa el horario. Además, la UNIQUE de citas cubre al cliente.
+- **El límite de 3 por correo no está protegido contra peticiones simultáneas del mismo correo**. El límite por IP lo mitiga.
+- **Las fotos no se sirven como archivos estáticos**, así que no aplica `X-Content-Type-Options: nosniff`.
+
+### Verificación
+
+- **Backend:** `tsc` sin errores; `vitest` → **17 archivos, 177 pruebas**, todas pasan.
+  - Pruebas unitarias del motor de precios: U4.1–U4.9 (incluye 1,000 cálculos en menos de 2 s).
+  - `tests/flow4.integration.test.ts` corre contra **MySQL real**, en una base aparte `carweb_test` que se crea desde `schema.sql` y se recarga desde `seed.sql` antes de cada prueba. Cubre T4.1–T4.22, más D3 al mover la cita y D9 desde la página de la cita. Si MySQL no responde, estas pruebas se saltan.
+- **Frontend:** `ng build` sin errores; `ng test` → **24 archivos, 106 pruebas**.
+- **En Chrome** (backend sobre `carweb_test`): detalle del auto, compra (escritorio y 390 px), administrar la cita con una solicitud de compra y vender mi auto con el estimado. Todo se ve bien.
+- **Cobertura:** no se midió. Falta el paquete `@vitest/coverage-v8`.
+
+### Cómo correr las pruebas del backend en Windows
+
+Desde **PowerShell o CMD** con la ruta en mayúsculas (`D:\Desktop\…`), no desde Git Bash. Git Bash entrega la unidad como `d:` en minúscula, Vitest carga dos copias de sí mismo y **todas** las suites fallan con "Cannot read properties of undefined (reading 'config')".
+
+### Pendiente
+
+- Correr `sql/migrations/004_flow4_payment_method.sql` en cada base local (ya se corrió en la de esta máquina).
+- `backend/.env` no tiene `JWT_SECRET`: el login responde 500. Las pruebas usan uno propio.
+- Correo real (SMTP) en lugar de `LogMailer`.
+- Medir la cobertura (meta del prompt: 90 % o más en el backend del flujo).
+- Flujo 5: inspección y `recalculateForTrade`; revisión de documentos.
