@@ -32,6 +32,7 @@
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^26.6.5",
     "@types/supertest": "^7.2.1",
+    "@vitest/coverage-v8": "^5.0.5",
     "nodemon": "^3.1.11",
     "supertest": "^7.3.1",
     "tsx": "^4.23.15",

@@ -1644,7 +1644,11 @@ Rama: `flow-4-purchase-sale-price` (sale de `Development`, un commit por paso).
   - `tests/flow4.integration.test.ts` corre contra **MySQL real**, en una base aparte `carweb_test` que se crea desde `schema.sql` y se recarga desde `seed.sql` antes de cada prueba. Cubre T4.1–T4.22, más D3 al mover la cita y D9 desde la página de la cita. Si MySQL no responde, estas pruebas se saltan.
 - **Frontend:** `ng build` sin errores; `ng test` → **24 archivos, 106 pruebas**.
 - **En Chrome** (backend sobre `carweb_test`): detalle del auto, compra (escritorio y 390 px), administrar la cita con una solicitud de compra y vender mi auto con el estimado. Todo se ve bien.
-- **Cobertura:** no se midió. Falta el paquete `@vitest/coverage-v8`.
+- **Cobertura** (se agregó `@vitest/coverage-v8` 5.0.5 como dependencia de desarrollo, solo para pruebas; se corre con `npm run test:coverage`):
+  - Archivos del flujo 4: **91.1 % de sentencias, 93.1 % de líneas**, 95.6 % de funciones y 80.5 % de ramas. Cumple la meta del prompt (90 % o más).
+  - Al 100 %: motor de precios, configuración, rutas, límite por IP, `purchaseRequest.controller`, el job de 72 h y las utilerías.
+  - Lo más bajo: `pricing.repository.ts` (72 % de líneas) y `trade.repository.ts` (83 %), sobre todo ramas de error de la base de datos.
+  - Todo el backend: 72 % de sentencias; lo bajan controladores y repositorios de flujos anteriores que no tienen pruebas.
 
 ### Cómo correr las pruebas del backend en Windows
 
@@ -1655,5 +1659,4 @@ Desde **PowerShell o CMD** con la ruta en mayúsculas (`D:\Desktop\…`), no des
 - Correr `sql/migrations/004_flow4_payment_method.sql` en cada base local (ya se corrió en la de esta máquina).
 - `backend/.env` no tiene `JWT_SECRET`: el login responde 500. Las pruebas usan uno propio.
 - Correo real (SMTP) en lugar de `LogMailer`.
-- Medir la cobertura (meta del prompt: 90 % o más en el backend del flujo).
 - Flujo 5: inspección y `recalculateForTrade`; revisión de documentos.
