@@ -1,0 +1,17 @@
+<ul class="checklist m-0 grid list-none gap-[0.35rem] p-0" aria-label="Requirements to register the trade">
+  @for (r of requirements(); track r.requirement) {
+    <li class="flex items-center gap-2" [class.text-inferno-dark]="!r.met">
+      <span class="checklist__mark inline-grid size-6 place-items-center rounded-full text-[0.85rem] font-bold"
+            [class]="r.met ? 'bg-[#dff3e4] text-[#1d5b2c]' : 'bg-inferno-tint text-inferno-dark'"
+            aria-hidden="true">{{ r.met ? '✓' : '✗' }}</span>
+      <span>{{ label(r.requirement) }}</span>
+      <span class="sr-only">{{ r.met ? 'done' : 'missing' }}</span>
+    </li>
+  }
+</ul>
+
+@if (!isComplete()) {
+  <p class="checklist__missing mx-0 mt-3 mb-0 font-semibold text-inferno-dark" role="status">
+    Missing: {{ missingText() }}.
+  </p>
+}

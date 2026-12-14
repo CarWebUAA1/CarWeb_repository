@@ -1,3 +1,7 @@
 node_modules/
 dist/
 .env
+# Photos customers upload with their sale offers (backend/src/utils/photo.util.ts)
+backend/uploads/
+# Contract PDFs (backend/src/services/contract.service.ts): private, never in the repository
+backend/storage/

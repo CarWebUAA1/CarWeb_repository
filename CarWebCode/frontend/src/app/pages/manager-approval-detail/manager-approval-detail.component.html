@@ -1,0 +1,113 @@
+<app-portal-header />
+
+<main class="ws-page">
+  <a class="ws-back" routerLink="/manager/approvals">← Approvals</a>
+
+  @if (review.isLoading() && !trade()) {
+    <p class="ws-note mt-4">Loading the trade…</p>
+  } @else if (review.error()) {
+    <p class="ws-note mt-4" role="alert">
+      We couldn't load this trade.
+      <button type="button" class="cursor-pointer border-0 bg-transparent p-0 font-semibold text-primary underline" (click)="review.reload()">Try again</button>
+    </p>
+  } @else if (trade(); as t) {
+    <h1>{{ t.tradeType === 'Purchase' ? 'Customer buys' : 'Customer sells' }}: {{ t.car.brand }} {{ t.car.model }} {{ t.car.year }}</h1>
+    <p class="ws-intro">
+      Trade {{ t.tradeId }} · <span [class]="pillClass(t.status)">{{ t.status }}</span> · Registered by {{ t.employeeName }}
+    </p>
+
+    @if (message(); as m) {
+      <p class="ws-message" [class]="'ws-message--' + m.type" role="status" aria-live="polite">{{ m.text }}</p>
+    }
+
+    @if (receipt(); as r) {
+      <section class="approval__receipt ws-panel" aria-labelledby="receipt-title">
+        <h2 id="receipt-title">Receipt {{ r.receiptNumber }}</h2>
+        <p class="m-0">Amount: <strong>{{ r.amount | currency: 'MXN' : 'symbol-narrow' }}</strong> · Issued {{ toDate(r.issueDate) | date: 'MMM d, y, h:mm a' }}</p>
+      </section>
+    }
+
+    <div class="grid gap-x-6 md:grid-cols-2">
+      <section class="ws-panel" aria-labelledby="payment-title">
+        <h2 id="payment-title">Price and payment</h2>
+        <dl class="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+          <dt class="font-semibold">Calculated</dt><dd class="m-0">{{ t.calculatedPrice | currency: 'MXN' : 'symbol-narrow' }}</dd>
+          <dt class="font-semibold">Agreed</dt>
+          <dd class="m-0" [class.approval__override]="t.priceOverride" [class.font-bold]="t.priceOverride" [class.text-inferno-dark]="t.priceOverride">
+            {{ t.price | currency: 'MXN' : 'symbol-narrow' }}
+            @if (t.priceOverride) { <span class="ws-pill ws-pill--pending ml-1">Negotiated price</span> }
+          </dd>
+          <dt class="font-semibold">Payment</dt><dd class="m-0">{{ t.paymentMethod ?? '-' }}</dd>
+          <dt class="font-semibold">Reference</dt><dd class="m-0">{{ t.paymentReference ?? '-' }}</dd>
+        </dl>
+      </section>
+
+      <section class="ws-panel" aria-labelledby="customer-title">
+        <h2 id="customer-title">Customer and car</h2>
+        <p class="m-0">{{ t.appointment.clientName }} · {{ t.appointment.clientPhone }} · {{ t.appointment.clientEmail }}</p>
+        <p class="mx-0 mt-2 mb-0 text-text-muted">VIN {{ t.car.vin }} · Plates {{ t.car.plates ?? 'none' }} · {{ t.car.mileage }} km · {{ t.car.color }}</p>
+      </section>
+
+      <section class="ws-panel" aria-labelledby="inspection-title">
+        <h2 id="inspection-title">Inspection</h2>
+        @if (t.latestInspection; as i) {
+          <p class="m-0"><strong>{{ i.result }}</strong> · {{ toDate(i.inspectionDate) | date: 'MMM d, y' }}</p>
+          <p class="mx-0 mt-1 mb-0 text-text-muted">Mechanical {{ i.mechanicalCondition }}, exterior {{ i.exteriorCondition }}, interior {{ i.interiorCondition }}.</p>
+          @if (i.observations) { <p class="mx-0 mt-1 mb-0">{{ i.observations }}</p> }
+        } @else {
+          <p class="ws-note">No inspection recorded.</p>
+        }
+      </section>
+
+      <section class="ws-panel" aria-labelledby="documents-title">
+        <h2 id="documents-title">Documents and requirements</h2>
+        <app-requirements-checklist [requirements]="t.requirements" />
+      </section>
+    </div>
+
+    @if (t.priceBreakdown; as breakdown) {
+      <section class="ws-panel">
+        <app-price-breakdown [breakdown]="breakdown" caption="Calculated price" />
+      </section>
+    }
+
+    @if (t.contract; as c) {
+      <section class="ws-panel" aria-labelledby="contract-title">
+        <h2 id="contract-title">Contract {{ c.contractNumber }}</h2>
+        <button type="button" class="btn btn--ghost" [disabled]="!c.hasPdf" (click)="viewContract(t)">View / download contract</button>
+      </section>
+    }
+
+    @if (pending()) {
+      <section class="ws-panel" aria-labelledby="decision-title">
+        <h2 id="decision-title">Decision</h2>
+        @if (needsSalePrice()) {
+          <div class="ws-field mb-4 max-w-[320px]">
+            <label for="sale-price">Public sale price (MXN)</label>
+            <input id="sale-price" type="number" min="0.01" step="0.01" required [value]="salePrice()" (input)="salePrice.set($any($event.target).value)" />
+            <small>The customer's car goes to the catalog with this price.</small>
+          </div>
+        }
+        <div class="ws-actions">
+          <button type="button" class="approval__approve btn" [disabled]="busy() || !salePriceValid()" (click)="approve()">{{ busy() ? 'Saving…' : 'Approve' }}</button>
+          <button type="button" class="approval__reject btn btn--ghost" [disabled]="busy()" (click)="dialog.set('reject')">Reject</button>
+          <button type="button" class="approval__return btn btn--ghost" [disabled]="busy()" (click)="dialog.set('return')">Return to employee</button>
+        </div>
+      </section>
+    } @else if (t.rejectionReason) {
+      <p class="ws-message ws-message--error">Rejected: {{ t.rejectionReason }}</p>
+    }
+
+    @if (dialog(); as kind) {
+      <app-reason-dialog
+        [heading]="kind === 'reject' ? 'Reject this trade' : 'Return to the employee'"
+        [label]="kind === 'reject' ? 'Reason' : 'Comments for the employee'"
+        [confirmText]="kind === 'reject' ? 'Reject' : 'Return'"
+        [busy]="busy()"
+        (confirmed)="decide($event)"
+        (closed)="dialog.set(null)" />
+    }
+  }
+</main>
+
+<app-site-footer />
