@@ -1,5 +1,5 @@
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
-import { pool } from "../conf/dbConnection.js";
+import { pool } from "../config/db.js";
 import { HttpError } from "../errors/HttpError.js";
 import { ACTIVE_APPOINTMENT, type AppointmentListItem, type NewAppointment, type StatusAction } from "../models/appointment.model.js";
 import { createManageToken, hashManageToken } from "../utils/manageToken.js";

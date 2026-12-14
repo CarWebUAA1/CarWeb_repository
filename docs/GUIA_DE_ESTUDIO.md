@@ -176,7 +176,7 @@ El **inicio de sesión** sigue el mismo camino: `LoginComponent` → `AuthServic
 | Variable | Para qué | Dónde se lee |
 | --- | --- | --- |
 | `PORT` | Puerto del servidor Express | `src/app.ts:9` |
-| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | Conexión a MySQL | `src/conf/dbConnection.ts:5` |
+| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | Conexión a MySQL | `src/config/db.ts:5` |
 | `JWT_SECRET` | Clave para firmar y verificar los JWT (obligatoria) | `services/user.service.ts:63`, `middlewares/auth.middleware.ts:15` |
 | `FRONTEND_ORIGIN` (opcional) | Único origen que puede leer la API desde el navegador (CORS); por defecto `http://localhost:4200` | `src/server.ts:14` |
 | `FRONTEND_URL` (opcional) | Base del enlace "administrar mi cita" que va en los correos; por defecto `http://localhost:4200` | `src/utils/manageToken.ts:19` |
@@ -497,14 +497,14 @@ def not_found(_):
 | **¿Qué es?** | Un sistema gestor de bases de datos relacional (SGBD) que guarda datos en tablas y garantiza reglas con llaves y restricciones. |
 | **¿Qué hace en CarWeb?** | Guarda personal, autos, refacciones, citas, pruebas, operaciones, documentos, contadores y bitácoras en 16 tablas. Muchas reglas de negocio viven aquí (CHECK, UNIQUE, triggers). |
 | **¿Cómo funciona?** | 1. `schema.sql` crea la base con motor InnoDB (soporta transacciones y llaves foráneas). <br>2. El backend abre un *pool* de hasta 10 conexiones con `mysql2/promise`. <br>3. Cada consulta usa `?` como marcador y los valores van aparte (consulta parametrizada). <br>4. No hay ORM: el SQL se escribe a mano en los servicios. |
-| **¿Dónde y cómo se utiliza?** | Esquema en `CarWebCode/sql/schema.sql`, datos de prueba en `seed.sql`, *pool* en `backend/src/conf/dbConnection.ts:7-20`, consultas en `backend/src/services/`. |
+| **¿Dónde y cómo se utiliza?** | Esquema en `CarWebCode/sql/schema.sql`, datos de prueba en `seed.sql`, *pool* en `backend/src/config/db.ts:7-20`, consultas en `backend/src/services/`. |
 | **¿Qué pasa si se borra?** | Sin MySQL encendido, el `SELECT 1` de `app.ts` falla y el proceso termina con código 1. Si falta una tabla, el *endpoint* que la usa responde 500. |
 | **¿Cómo se haría en otra tecnología?** | Con SQLite; habría que quitar lo que SQLite no tiene igual (ENUM, `FOR UPDATE`, `utf8mb4_0900_ai_ci`). |
 
 **En el código de CarWeb:**
 
 ```ts
-// CarWebCode/backend/src/conf/dbConnection.ts (líneas 7–19)
+// CarWebCode/backend/src/config/db.ts (líneas 7–19)
 export const pool = mysql.createPool({
   user: DB_USER!,
   password: DB_PASSWORD!,
@@ -581,7 +581,7 @@ app.use(session({
 | --- | --- |
 | **¿Qué es?** | Un *framework* de pruebas para JavaScript/TypeScript compatible con la API de Jest (`describe`, `it`, `expect`, `vi.mock`). |
 | **¿Qué hace en CarWeb?** | Corre 21 pruebas del backend en 5 archivos: login, catálogo, citas, motor de precios y máquina de estados de las operaciones. La base de datos se reemplaza por un *mock* (`tests/mockDb.ts`), así que no hace falta MySQL. |
-| **¿Cómo funciona?** | Busca los archivos `*.test.ts`, los ejecuta y compara resultados con `expect`. Cada archivo cambia `src/conf/dbConnection.ts` por `tests/mockDb.ts` con `vi.mock`, y cada prueba dice qué filas "devuelve" la base. |
+| **¿Cómo funciona?** | Busca los archivos `*.test.ts`, los ejecuta y compara resultados con `expect`. Cada archivo cambia `src/config/db.ts` por `tests/mockDb.ts` con `vi.mock`, y cada prueba dice qué filas "devuelve" la base. |
 | **¿Dónde y cómo se utiliza?** | `npm test` en `CarWebCode/backend` (`vitest run`). Pruebas en `backend/tests/`. |
 | **¿Qué pasa si se borra?** | Quitar `vitest`: `npm test` falla con "command not found" y ninguna prueba corre. La app sigue funcionando, pero se pierde la red de seguridad. |
 | **¿Cómo se haría en otra tecnología?** | Con `pytest` en Python. |
@@ -590,7 +590,7 @@ app.use(session({
 
 ```ts
 // CarWebCode/backend/tests/cars.test.ts (líneas 5–16)
-vi.mock("../src/conf/dbConnection.ts", () => import("./mockDb.ts"));
+vi.mock("../src/config/db.ts", () => import("./mockDb.ts"));
 
 const row = { car_id: 7, brand: "Mazda", model: "3", year: 2022, mileage: 20000, sale_price: "350000.00", photo_url: null };
 
@@ -650,7 +650,7 @@ flowchart TB
         V --> CT["Controladores<br/>controllers/"]
         CT --> SV["Servicios con SQL<br/>services/"]
         SV --> MD["Tipos y constantes<br/>models/"]
-        SV --> POOL["Pool mysql2<br/>conf/dbConnection.ts"]
+        SV --> POOL["Pool mysql2<br/>config/db.ts"]
         J["Tarea programada<br/>jobs/"] --> SV
     end
     SV --> PDF[("Contratos PDF<br/>storage/contracts")]
@@ -682,8 +682,7 @@ CarWeb_repository/
 
 | Carpeta del backend (`CarWebCode/backend/src/`) | Para qué sirve |
 | --- | --- |
-| `conf/` | El *pool* de conexiones de mysql2 (`dbConnection.ts`). |
-| `config/` | Reglas de precios que el equipo ajusta con el cliente (`pricing.ts`) y datos de la agencia para los contratos (`agency.ts`). |
+| `config/` | Todo lo configurable: el *pool* de conexiones de mysql2 (`db.ts`), las reglas de precios que el equipo ajusta con el cliente (`pricing.ts`) y los datos de la agencia para los contratos (`agency.ts`). |
 | `models/` | Tipos e interfaces de los datos y sus valores permitidos (estados, tipos de cita, formas de pago, documentos requeridos). Uno por módulo: `car`, `appointment`, `testDrive`, `sparePart` y `trade`. |
 | `routes/` | Asocia método + ruta con su rol, sus reglas de validación y su controlador. |
 | `middlewares/` | Autenticación y rol (`staffOnly`, `managerOnly`), límite de peticiones, respuesta de errores de validación (`validate`) y manejo de errores. |
@@ -2297,8 +2296,8 @@ Esta sección lista **todas** las dependencias directas de los dos `package.json
 | `helmet` | `^8.3.0` | Producción | Cabeceras HTTP de seguridad | `src/server.ts:12` |
 | `express-rate-limit` | `^8.7.5` | Producción | Límite de peticiones por IP (login, compras y ofertas) | `src/middlewares/rateLimit.ts` |
 | `pdfkit` | `^0.21.0` | Producción | Generar el contrato en PDF | `src/services/contract.service.ts:6` |
-| `dotenv` | `^18.0.9` | Producción | Carga el archivo `.env` | `src/app.ts:7`, `src/conf/dbConnection.ts:3` |
-| `mysql2` | `^3.24.6` | Producción | *Pool* y consultas a MySQL | `src/conf/dbConnection.ts`, `src/services/`, `src/utils/transaction.ts` |
+| `dotenv` | `^18.0.9` | Producción | Carga el archivo `.env` | `src/app.ts:7`, `src/config/db.ts:3` |
+| `mysql2` | `^3.24.6` | Producción | *Pool* y consultas a MySQL | `src/config/db.ts`, `src/services/`, `src/utils/transaction.ts` |
 | `bcryptjs` | `^3.0.3` | Producción | Hash y comparación de contraseñas | `src/services/user.service.ts` |
 | `jsonwebtoken` | `^9.0.3` | Producción | Firmar y verificar JWT | `services/user.service.ts`, `middlewares/auth.middleware.ts` |
 | `express-validator` | `^7.3.2` | Producción | Reglas de validación de cada ruta, `validate` y `matchedData` | `src/validators/*.ts`, `middlewares/validate.ts`, `src/controllers/*.ts` |
@@ -2493,14 +2492,14 @@ def render_contract(path, number, client, vin):
 | **¿Qué es?** | Una librería que carga variables de entorno desde un archivo de texto `CLAVE=valor`. |
 | **¿Qué hace en CarWeb?** | Carga el puerto, los datos de MySQL y `JWT_SECRET` sin escribirlos en el código. |
 | **¿Cómo funciona?** | `dotenv.config()` lee `.env` del directorio actual y copia cada línea a `process.env`, sin pisar variables que ya existan. |
-| **¿Dónde y cómo se utiliza?** | `src/app.ts:7`, `src/conf/dbConnection.ts:3`. |
+| **¿Dónde y cómo se utiliza?** | `src/app.ts:7`, `src/config/db.ts:3`. |
 | **¿Qué pasa si se borra?** | Quitar la dependencia: falla el `import`. Quitar las llamadas: `process.env["PORT"]` queda `undefined`, el `SELECT 1` de arranque falla y el servidor termina con código 1. |
 | **¿Cómo se haría en otra tecnología?** | Con `python-dotenv` en Python. |
 
 **En el código de CarWeb:**
 
 ```ts
-// CarWebCode/backend/src/conf/dbConnection.ts (líneas 1–5)
+// CarWebCode/backend/src/config/db.ts (líneas 1–5)
 import mysql from "mysql2/promise";
 import dotenv from "dotenv";
 dotenv.config();
@@ -3855,7 +3854,7 @@ def check_photo(data: bytes):
 
 > **En una frase:** envuelve cualquier trabajo en una transacción y se encarga de `COMMIT`, `ROLLBACK` y `release`.
 
-**Firma:** `withTransaction<T>(work: (conn: PoolConnection) => Promise<T>): Promise<T>` — `utils/transaction.ts:8`. Usa el `pool` compartido de `conf/dbConnection.ts`.
+**Firma:** `withTransaction<T>(work: (conn: PoolConnection) => Promise<T>): Promise<T>` — `utils/transaction.ts:8`. Usa el `pool` compartido de `config/db.ts`.
 
 | Pregunta | Respuesta |
 | --- | --- |
@@ -5180,7 +5179,7 @@ Dos archivos de apoyo, sin pruebas propias:
 
 | Archivo | Qué hace |
 | --- | --- |
-| `tests/mockDb.ts` | Un `pool` y una `conn` falsos hechos con `vi.fn()`. Cada archivo de prueba lo pone en lugar de `src/conf/dbConnection.ts` con `vi.mock`; `conn` tiene `beginTransaction`, `commit`, `rollback` y `release`, así que `withTransaction` funciona igual que con MySQL. |
+| `tests/mockDb.ts` | Un `pool` y una `conn` falsos hechos con `vi.fn()`. Cada archivo de prueba lo pone en lugar de `src/config/db.ts` con `vi.mock`; `conn` tiene `beginTransaction`, `commit`, `rollback` y `release`, así que `withTransaction` funciona igual que con MySQL. |
 | `tests/helpers.ts` | `app()`: crea un `Server` real con todas las rutas (`routes/index.ts`), sin abrir un puerto. |
 
 **Lo que quedó sin pruebas automáticas** (se revisa a mano con la base `carweb` y el *seed*): compra y venta (Flujo 4), cierre de operaciones (Flujo 6), administración de personal, inventario del gerente, pruebas de manejo, refacciones, la tarea de 72 horas, los límites de peticiones y todo el frontend.
@@ -5195,7 +5194,7 @@ Dos archivos de apoyo, sin pruebas propias:
 | --- | --- |
 | **¿Qué es?** | Una prueba que ejercita varias capas reales a la vez; solo se simulan los bordes externos (base de datos, disco, red). |
 | **¿Qué hace en CarWeb?** | `login.test.ts`, `cars.test.ts` y `appointments.test.ts` levantan un `Server` real con rutas, *middleware*, validadores, controladores y servicios reales; solo el `pool` es falso. Así comprueban, por ejemplo, que sin token el inventario responde 401 o que un correo inválido lo frena `express-validator` con 400. |
-| **¿Cómo funciona?** | 1. `vi.mock("../src/conf/dbConnection.ts", () => import("./mockDb.ts"))` cambia la base por la falsa. <br>2. `process.env["JWT_SECRET"]` se pone con un secreto de prueba. <br>3. `request(app()).post(...)` recorre todas las capas. <br>4. `expect` revisa el estado HTTP, el cuerpo y, si hay transacción, que se llamó `commit` o `rollback`. |
+| **¿Cómo funciona?** | 1. `vi.mock("../src/config/db.ts", () => import("./mockDb.ts"))` cambia la base por la falsa. <br>2. `process.env["JWT_SECRET"]` se pone con un secreto de prueba. <br>3. `request(app()).post(...)` recorre todas las capas. <br>4. `expect` revisa el estado HTTP, el cuerpo y, si hay transacción, que se llamó `commit` o `rollback`. |
 | **¿Dónde y cómo se utiliza?** | `tests/login.test.ts`, `tests/cars.test.ts`, `tests/appointments.test.ts`. |
 | **¿Qué pasa si se borra?** | La app sigue funcionando, pero un cambio que rompa permisos (por ejemplo, quitar `...managerOnly` de una ruta) o el bloqueo de la cuenta ya no lo detectaría ninguna prueba. |
 | **¿Cómo se haría en otra tecnología?** | `pytest` con `app.test_client()` de Flask. |
@@ -5204,7 +5203,7 @@ Dos archivos de apoyo, sin pruebas propias:
 
 ```ts
 // CarWebCode/backend/tests/login.test.ts (líneas 7–25)
-vi.mock("../src/conf/dbConnection.ts", () => import("./mockDb.ts"));
+vi.mock("../src/config/db.ts", () => import("./mockDb.ts"));
 
 process.env["JWT_SECRET"] = "test-secret";
 const hash = bcrypt.hashSync("12345678", 4);

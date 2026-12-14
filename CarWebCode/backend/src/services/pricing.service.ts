@@ -1,5 +1,5 @@
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
-import { pool } from "../conf/dbConnection.js";
+import { pool } from "../config/db.js";
 import { HttpError } from "../errors/HttpError.js";
 import type { CarOffer, Condition } from "../models/car.model.js";
 import type { PaymentMethod, PriceBreakdown, PriceInput } from "../models/trade.model.js";

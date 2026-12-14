@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { app } from "./helpers.ts";
 import { pool as db } from "./mockDb.ts";
 
-vi.mock("../src/conf/dbConnection.ts", () => import("./mockDb.ts"));
+vi.mock("../src/config/db.ts", () => import("./mockDb.ts"));
 
 const row = { car_id: 7, brand: "Mazda", model: "3", year: 2022, mileage: 20000, sale_price: "350000.00", photo_url: null };
 

@@ -1,7 +1,7 @@
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
-import { pool } from "../conf/dbConnection.js";
+import { pool } from "../config/db.js";
 import { HttpError } from "../errors/HttpError.js";
 
 // Login lockout (LogIn user story): this many consecutive failures lock the account.

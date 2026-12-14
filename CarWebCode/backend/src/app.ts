@@ -1,7 +1,7 @@
 import dotenv from 'dotenv';
 import { Server } from './server.ts';
 import routes from "./routes/index.ts";
-import { pool } from './conf/dbConnection.ts';
+import { pool } from './config/db.ts';
 import { startReservationExpiryJob } from './jobs/reservationExpiry.job.ts';
 
 dotenv.config();

@@ -1,5 +1,5 @@
 import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
-import { pool } from "../conf/dbConnection.js";
+import { pool } from "../config/db.js";
 import { PRICING } from "../config/pricing.js";
 import { HttpError } from "../errors/HttpError.js";
 import type { DocumentType, LockedTrade, NewTrade, PriceBreakdown, PriceLine, StaffMember, TradeDetails } from "../models/trade.model.js";

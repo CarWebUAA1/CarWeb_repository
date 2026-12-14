@@ -1,5 +1,5 @@
 import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
-import { pool } from "../conf/dbConnection.js";
+import { pool } from "../config/db.js";
 import { HttpError } from "../errors/HttpError.js";
 import type { NewSparePart, NewStockMovement, SparePart } from "../models/sparePart.model.js";
 import { withTransaction } from "../utils/transaction.js";

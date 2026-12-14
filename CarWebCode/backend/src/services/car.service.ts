@@ -1,5 +1,5 @@
 import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
-import { pool } from "../conf/dbConnection.js";
+import { pool } from "../config/db.js";
 import { HttpError } from "../errors/HttpError.js";
 import type { CarDetail, CarFilters, CarSummary, InventoryCar, Paginated } from "../models/car.model.js";
 import { isDuplicateEntry, num, parsePhotos, sqlDate } from "../utils/transaction.js";

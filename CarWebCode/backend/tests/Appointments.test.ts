@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { app } from "./helpers.ts";
 import { conn, pool as db } from "./mockDb.ts";
 
-vi.mock("../src/conf/dbConnection.ts", () => import("./mockDb.ts"));
+vi.mock("../src/config/db.ts", () => import("./mockDb.ts"));
 
 /** Next Monday at 10:00, always within 30 days and inside business hours. */
 function nextMonday(): string {

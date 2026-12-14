@@ -1,5 +1,5 @@
 import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
-import { pool } from "../conf/dbConnection.js";
+import { pool } from "../config/db.js";
 import { HttpError } from "../errors/HttpError.js";
 import type { NewTestDrive, TestDrive } from "../models/testDrive.model.js";
 import { sqlDate, withTransaction } from "../utils/transaction.js";

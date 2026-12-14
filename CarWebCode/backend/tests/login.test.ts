@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { app } from "./helpers.ts";
 import { pool as db } from "./mockDb.ts";
 
-vi.mock("../src/conf/dbConnection.ts", () => import("./mockDb.ts"));
+vi.mock("../src/config/db.ts", () => import("./mockDb.ts"));
 
 process.env["JWT_SECRET"] = "test-secret";
 const hash = bcrypt.hashSync("12345678", 4);

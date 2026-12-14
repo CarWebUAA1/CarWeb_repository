@@ -1924,4 +1924,16 @@ No cambió el esquema, así que no hace falta una migración.
 
 ### Pendiente
 
-- Nada de esta limpieza. Los cambios siguen sin commit en la rama `cleanup/final-delivery`.
+- Nada de esta limpieza. Se integró a `Development` con el PR #38.
+
+## 2026-12-14 — Backend: `conf/` se juntó con `config/`
+
+| Qué | Uso | Por qué |
+| --- | --- | --- |
+| `src/conf/dbConnection.ts` se movió a `src/config/db.ts` (el contenido no cambió) y se borró la carpeta `conf/` | Todos los servicios, `utils/transaction.ts` y `app.ts` importan el *pool* desde `../config/db.js`; las pruebas lo sustituyen con `vi.mock("../src/config/db.ts", ...)` | Tener `conf/` y `config/` a la vez confundía: los nombres casi no se distinguen. Ahora `config/` reúne todo lo configurable: la conexión a MySQL (`db.ts`), las reglas de precios (`pricing.ts`) y los datos de la agencia (`agency.ts`) |
+| Se actualizaron los imports en 13 archivos de `src` y 4 de `tests` | — | Para que apunten a la ruta nueva |
+| `docs/GUIA_DE_ESTUDIO.md`: rutas a `config/db.ts`, diagrama de capas y tabla de carpetas (sin la fila `conf/`) | Estudio para la presentación | Que la guía siga coincidiendo con el código |
+
+**Comprobación:** `tsc --noEmit` sin errores y `vitest run` con 21 de 21 pruebas aprobadas. Los 41 enlaces internos de la guía funcionan.
+
+**Nota:** `errors/` y `jobs/` se quedan como están. No son controladores ni modelos: `HttpError` lo lanzan los servicios y lo responde `errorHandler`, y el job de reservas corre cada 5 minutos sin que llegue ninguna petición HTTP.

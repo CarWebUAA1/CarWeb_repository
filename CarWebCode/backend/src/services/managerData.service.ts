@@ -1,5 +1,5 @@
 import type { RowDataPacket } from "mysql2/promise";
-import { pool } from "../conf/dbConnection.js";
+import { pool } from "../config/db.js";
 import { HttpError } from "../errors/HttpError.js";
 
 /** Tables the manager can read from the portal (fixed list: the table never comes from the request). */

@@ -1,5 +1,5 @@
 import type { PoolConnection } from "mysql2/promise";
-import { pool } from "../conf/dbConnection.js";
+import { pool } from "../config/db.js";
 
 /**
  * Runs `work` inside one database transaction: commits if it finishes,

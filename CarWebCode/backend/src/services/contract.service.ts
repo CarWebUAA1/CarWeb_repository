@@ -4,7 +4,7 @@ import { access, mkdir, rename, rm } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import type { Pool, PoolConnection, RowDataPacket } from "mysql2/promise";
 import PDFDocument from "pdfkit";
-import { pool } from "../conf/dbConnection.js";
+import { pool } from "../config/db.js";
 import { AGENCY } from "../config/agency.js";
 import { HttpError } from "../errors/HttpError.js";
 import type { ContractData } from "../models/trade.model.js";

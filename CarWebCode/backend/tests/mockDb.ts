@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 
-// Replaces src/conf/dbConnection.ts in every test file (vi.mock), so no test needs a database.
+// Replaces src/config/db.ts in every test file (vi.mock), so no test needs a database.
 export const pool = {
   execute: vi.fn(),
   query: vi.fn(),

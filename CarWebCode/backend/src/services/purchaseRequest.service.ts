@@ -1,5 +1,5 @@
 import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
-import { pool } from "../conf/dbConnection.js";
+import { pool } from "../config/db.js";
 import { HttpError } from "../errors/HttpError.js";
 import { REQUIRED_DOCUMENTS, type PaymentMethod } from "../models/trade.model.js";
 import { logEvent, sendMail } from "../utils/logger.js";
