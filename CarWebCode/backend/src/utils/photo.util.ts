@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 
-export const MAX_PHOTO_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_PHOTO_BYTES = 5 * 1024 * 1024; // 5 MB
 // Outside src/. PHOTOS_FOLDER lets the tests use a temporary folder.
-export const PHOTOS_FOLDER = process.env["PHOTOS_FOLDER"] ?? "uploads/cars";
+const PHOTOS_FOLDER = process.env["PHOTOS_FOLDER"] ?? "uploads/cars";
 
 export interface Photo {
     buffer: Buffer;
@@ -11,7 +11,7 @@ export interface Photo {
 }
 
 /** Why a photo was refused: too big (413) or not a real JPG/PNG (400). */
-export type PhotoProblem = "too-large" | "invalid";
+type PhotoProblem = "too-large" | "invalid";
 
 // Checks a photo sent as "data:image/jpeg;base64,...." or "data:image/png;base64,....".
 // The first bytes say what the file really is, whatever its name or declared type says.
@@ -30,12 +30,6 @@ export function checkPhoto(dataUrl: unknown): Photo | PhotoProblem {
     if (isJpg) return { buffer, extension: "jpg" };
     if (isPng) return { buffer, extension: "png" };
     return "invalid";
-}
-
-// Same check, as "the photo or null" (null = refused for any reason).
-export function readPhoto(dataUrl: unknown): Photo | null {
-    const photo = checkPhoto(dataUrl);
-    return typeof photo === "string" ? null : photo;
 }
 
 // Saves the photos in uploads/cars with random names (nobody can guess another customer's

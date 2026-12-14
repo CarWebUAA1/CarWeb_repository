@@ -8,8 +8,7 @@ import { PriceBreakdownComponent } from '../../components/price-breakdown/price-
 import { SiteFooterComponent } from '../../components/site-footer/site-footer.component';
 import { SiteHeaderComponent } from '../../components/site-header/site-header.component';
 import { AppointmentService } from '../../services/appointment.service';
-import { SaleOfferService } from '../../services/sale-offer.service';
-import { TradeRequestService } from '../../services/trade-request.service';
+import { TradeService } from '../../services/trade.service';
 import { dateToInput, daysFromNow, inputToSql, isBusinessHours, sqlToDate, sqlToInput } from '../../utils/datetime';
 import { apiErrorText, pillClass } from '../../utils/http-error';
 
@@ -36,8 +35,7 @@ const MAX_ABOVE_ESTIMATE = 1.1;
 })
 export class ManageAppointmentComponent {
   private readonly appointments = inject(AppointmentService);
-  private readonly saleOffers = inject(SaleOfferService);
-  private readonly tradeRequests = inject(TradeRequestService);
+  private readonly trades = inject(TradeService);
 
   /** Route parameter and query parameter (withComponentInputBinding). */
   readonly id = input.required<string>();
@@ -61,7 +59,7 @@ export class ManageAppointmentComponent {
       return hasRequest ? { id: a.appointmentId, token: this.token() } : undefined;
     },
     stream: ({ params }) =>
-      this.tradeRequests.get(params.id, params.token).pipe(
+      this.appointments.getRequest(params.id, params.token).pipe(
         // An appointment without a request is not an error.
         catchError((error: unknown) =>
           error instanceof HttpErrorResponse && error.status === 404 ? of(null) : throwError(() => error),
@@ -129,7 +127,7 @@ export class ManageAppointmentComponent {
       return;
     }
     this.send(
-      this.tradeRequests.cancel(this.appointmentId(), this.token()),
+      this.appointments.cancelRequest(this.appointmentId(), this.token()),
       'Your request and its appointment were cancelled.',
     );
   }
@@ -140,7 +138,7 @@ export class ManageAppointmentComponent {
     const price = this.listingPrice();
     if (!offer || price === null) return;
     this.send(
-      this.saleOffers.updateListingPrice(offer.tradeId, this.token(), price),
+      this.trades.updateListingPrice(offer.tradeId, this.token(), price),
       'Your asking price was updated.',
     );
   }

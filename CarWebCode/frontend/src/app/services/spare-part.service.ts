@@ -1,4 +1,4 @@
-import { HttpClient, HttpHeaders } from "@angular/common/http";
+import { HttpClient } from "@angular/common/http";
 import { Injectable, inject } from "@angular/core";
 import { Observable } from "rxjs";
 
@@ -13,15 +13,12 @@ import {
   SparePart,
 } from "../models/spare-part.model";
 
-import { AuthService } from "./auth.service";
-
 @Injectable({
   providedIn: "root"
 })
 export class SparePartService {
 
   private readonly http = inject(HttpClient);
-  private readonly auth = inject(AuthService);
 
   private readonly baseUrl =
     `${environment.apiUrl}/spare-parts`;
@@ -40,14 +37,9 @@ export class SparePartService {
     id: number,
     movement: CreateStockMovement,
   ): Observable<CreateStockMovementResponse> {
-    const token = this.auth.token();
-    const headers = new HttpHeaders({
-      Authorization: `Bearer ${token ?? ""}`,
-    });
     return this.http.post<CreateStockMovementResponse>(
       `${this.baseUrl}/${id}/stock-movements`,
-      movement,
-      { headers },
+      movement
     );
   }
 
@@ -55,16 +47,9 @@ export class SparePartService {
     sparePart: CreateSparePart
   ): Observable<CreateSparePartResponse> {
 
-    const token = this.auth.token();
-
-    const headers = new HttpHeaders({
-      Authorization: `Bearer ${token ?? ""}`
-    });
-
     return this.http.post<CreateSparePartResponse>(
       this.baseUrl,
-      sparePart,
-      { headers }
+      sparePart
     );
   }
 }

@@ -1,3 +1,6 @@
+/** Phone of a customer: 7 to 15 digits, spaces, dashes, parentheses or + (same rule as the API). */
+export const PHONE_PATTERN = /^[0-9+\-()\s]{7,15}$/;
+
 // Mirrors backend/src/dtos/appointments/AppointmentDto.ts and controllers/Appointments.controller.ts.
 // Datetimes are "YYYY-MM-DD HH:mm:ss" in the dealership's local time.
 

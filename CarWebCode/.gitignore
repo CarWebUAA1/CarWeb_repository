@@ -5,5 +5,3 @@ dist/
 backend/uploads/
 # Contract PDFs (backend/src/services/contract.service.ts): private, never in the repository
 backend/storage/
-# Coverage reports (npm run test:coverage)
-backend/coverage/

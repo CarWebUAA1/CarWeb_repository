@@ -1,6 +1,5 @@
 import { Routes } from '@angular/router';
-import { employeeGuard } from './guards/employee.guard';
-import { managerGuard } from './guards/manager.guard';
+import { employeeGuard, managerGuard } from './guards/role.guard';
 
 export const routes: Routes = [
   {

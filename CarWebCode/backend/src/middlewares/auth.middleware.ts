@@ -4,92 +4,39 @@ import jwt from "jsonwebtoken";
 declare global {
   namespace Express {
     interface Request {
-      auth?: {
-        userId: string;
-        role: string;
-      };
+      auth?: { userId: number; role: string };
     }
   }
 }
 
-export function authenticateToken(
-  req: Request,
-  res: Response,
-  next: NextFunction
-): void {
-  const authorization = req.headers.authorization;
-
-  if (!authorization || !authorization.startsWith("Bearer ")) {
-    res.status(401).json({
-      error: "Authentication required"
-    });
-    return;
-  }
-
-  const token = authorization.split(" ")[1];
+/** Reads the session from `Authorization: Bearer <token>` (set by the login). */
+export function authenticateToken(req: Request, res: Response, next: NextFunction): void {
+  const token = req.headers.authorization?.replace(/^Bearer /, "");
   const secret = process.env["JWT_SECRET"];
-
   if (!token || !secret) {
-    res.status(401).json({
-      error: "Invalid authentication"
-    });
+    res.status(401).json({ message: "Authentication required" });
     return;
   }
-
   try {
     const decoded = jwt.verify(token, secret);
+    if (typeof decoded === "string" || !decoded.sub || typeof decoded.role !== "string") throw new Error("invalid token");
+    req.auth = { userId: Number(decoded.sub), role: decoded.role.toLowerCase() };
+    next();
+  } catch {
+    res.status(401).json({ message: "Invalid or expired token" });
+  }
+}
 
-    if (
-      typeof decoded === "string" ||
-      !decoded.sub ||
-      typeof decoded.role !== "string"
-    ) {
-      res.status(401).json({
-        error: "Invalid token"
-      });
+function requireRole(roles: string[], message: string) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    if (!roles.includes(req.auth?.role ?? "")) {
+      res.status(403).json({ message });
       return;
     }
-
-    req.auth = {
-      userId: decoded.sub,
-      role: decoded.role.toLowerCase()
-    };
-
     next();
-
-  } catch {
-    res.status(401).json({
-      error: "Invalid or expired token"
-    });
-  }
+  };
 }
 
-export function requireManager(
-  req: Request,
-  res: Response,
-  next: NextFunction
-): void {
-  if (req.auth?.role !== "manager") {
-    res.status(403).json({
-      error: "Access denied. Manager role required."
-    });
-    return;
-  }
-
-  next();
-}
-
-export function requireStaff(
-  req: Request,
-  res: Response,
-  next: NextFunction
-): void {
-  if (!["employee", "manager"].includes(req.auth?.role ?? "")) {
-    res.status(403).json({
-      error: "Access denied. Employee or manager role required."
-    });
-    return;
-  }
-
-  next();
-}
+/** Logged-in employees and managers (managers can do every employee task). */
+export const staffOnly = [authenticateToken, requireRole(["employee", "manager"], "Access denied. Employee or manager role required.")];
+export const managerOnly = [authenticateToken, requireRole(["manager"], "Access denied. Manager role required.")];

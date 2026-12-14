@@ -1,76 +1,70 @@
-import {
-  ConflictError,
-  NotFoundError
-} from "../errors/HttpError.js";
+import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
+import { pool } from "../conf/dbConnection.js";
+import { HttpError } from "../errors/HttpError.js";
+import type { NewSparePart, NewStockMovement, SparePart } from "../models/sparePart.model.js";
+import { withTransaction } from "../utils/transaction.js";
+import { escapeLike, paginate } from "./car.service.js";
 
-import type {
-  CreateSparePartDto,
-  CreateStockMovementDto,
-  PaginatedSparePartsDto,
-  SparePartDto
-} from "../dtos/spareParts/SparePartDto.js";
+const COLUMNS = "part_id, car_id, brand, model, status, price, inventory_status";
 
-import type {
-  SparePartRepository
-} from "../repositories/sparePart.repository.js";
+const toSparePart = (row: RowDataPacket): SparePart => ({
+  id: row["part_id"],
+  carId: row["car_id"],
+  brand: row["brand"],
+  model: row["model"],
+  status: row["status"],
+  price: Number(row["price"]),
+  inventoryStatus: row["inventory_status"],
+});
 
-export const SPARE_PARTS_PAGE_SIZE = 20;
+export function listSpareParts(page: number, search?: string) {
+  const where = search ? "WHERE brand LIKE ? OR model LIKE ?" : "";
+  const params = search ? [`%${escapeLike(search)}%`, `%${escapeLike(search)}%`] : [];
+  return paginate(
+    `SELECT ${COLUMNS} FROM spare_parts ${where} ORDER BY created_at DESC, part_id DESC`,
+    `SELECT COUNT(*) AS total FROM spare_parts ${where}`,
+    params,
+    page,
+    toSparePart,
+  );
+}
 
-export class SparePartService {
-  constructor(
-    private readonly repository: SparePartRepository
-  ) {}
+export async function getSparePart(id: number): Promise<SparePart> {
+  const [rows] = await pool.query<RowDataPacket[]>(`SELECT ${COLUMNS} FROM spare_parts WHERE part_id = ?`, [id]);
+  if (!rows[0]) throw new HttpError(404, "Spare part not found");
+  return toSparePart(rows[0]);
+}
 
-  async create(data: CreateSparePartDto): Promise<SparePartDto> {
-    try {
-      return await this.repository.create(data);
-    } catch (error) {
-      if (error instanceof Error && error.message === "CAR_NOT_FOUND") {
-        throw new NotFoundError("Car not found");
-      }
-
-      throw error;
-    }
+export async function createSparePart(data: NewSparePart): Promise<SparePart> {
+  if (data.carId !== null) {
+    const [cars] = await pool.query<RowDataPacket[]>("SELECT car_id FROM cars WHERE car_id = ?", [data.carId]);
+    if (cars.length === 0) throw new HttpError(404, "Car not found");
   }
+  const [result] = await pool.execute<ResultSetHeader>(
+    "INSERT INTO spare_parts (car_id, brand, model, price) VALUES (?, ?, ?, ?)",
+    [data.carId, data.brand, data.model, data.price],
+  );
+  return { id: result.insertId, ...data, status: "Available", inventoryStatus: "In stock" };
+}
 
-  async list(page: number, search?: string): Promise<PaginatedSparePartsDto> {
-    const offset = (page - 1) * SPARE_PARTS_PAGE_SIZE;
-    const { rows, total } = await this.repository.findAvailable(
-      search,
-      SPARE_PARTS_PAGE_SIZE,
-      offset,
+/** An "In" needs the part out of stock, an "Out" needs it in stock; both change it. */
+export function createStockMovement(sparePartId: number, staffId: number, staffRole: "Employee" | "Manager", data: NewStockMovement) {
+  return withTransaction(async (conn) => {
+    const [parts] = await conn.query<RowDataPacket[]>("SELECT inventory_status FROM spare_parts WHERE part_id = ? FOR UPDATE", [sparePartId]);
+    const part = parts[0];
+    if (!part) throw new HttpError(404, "Spare part not found");
+    if (part["inventory_status"] !== (data.movementType === "In" ? "Out of stock" : "In stock")) {
+      throw new HttpError(409, "The spare part stock already has this status");
+    }
+    const [result] = await conn.execute<ResultSetHeader>(
+      `INSERT INTO stock_movements (car_id, spare_part_id, manager_id, manager_role, movement_type, reason)
+       VALUES (NULL, ?, ?, ?, ?, ?)`,
+      [sparePartId, staffId, staffRole, data.movementType, data.reason],
     );
-    return {
-      data: rows,
-      page,
-      pageSize: SPARE_PARTS_PAGE_SIZE,
-      total,
-      totalPages: Math.ceil(total / SPARE_PARTS_PAGE_SIZE),
-    };
-  }
-
-  async getById(id: number): Promise<SparePartDto> {
-    const part = await this.repository.findById(id);
-    if (!part) throw new NotFoundError("Spare part not found");
-    return part;
-  }
-
-  async createStockMovement(
-    sparePartId: number,
-    staffId: number,
-    staffRole: "Employee" | "Manager",
-    data: CreateStockMovementDto,
-  ) {
-    try {
-      return await this.repository.createStockMovement(sparePartId, staffId, staffRole, data);
-    } catch (error) {
-      if (error instanceof Error && error.message === "PART_NOT_FOUND") {
-        throw new NotFoundError("Spare part not found");
-      }
-      if (error instanceof Error && error.message === "MOVEMENT_CONFLICT") {
-        throw new ConflictError("The spare part stock already has this status");
-      }
-      throw error;
-    }
-  }
+    await conn.execute("UPDATE spare_parts SET inventory_status = ? WHERE part_id = ?", [
+      data.movementType === "In" ? "In stock" : "Out of stock",
+      sparePartId,
+    ]);
+    return { id: result.insertId, sparePartId, ...data, movementDate: new Date().toISOString() };
+  });
 }

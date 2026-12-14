@@ -1730,3 +1730,198 @@ Desde **PowerShell o CMD** con la ruta en mayúsculas (`D:\Desktop\…`), no des
 ### Pendiente
 
 - Si cambia el código antes de la presentación, actualizar la guía. Las secciones más sensibles son 6, 8, 10 y 13.
+
+---
+
+## 2026-11-29 — Flujo 6: cierre de la operación (US-17, US-18, US-19) y mínimo del flujo 5
+
+**Ubicación:** `CarWebCode/backend` (rutas `/api/v1/trades…`), `CarWebCode/frontend` (`/employee/trades…` y `/manager/approvals…`), `CarWebCode/sql`
+
+### Qué se hizo
+
+| Cambio | Para qué sirve | Por qué |
+| --- | --- | --- |
+| Migración `006_flow6_closing.sql`: 7 columnas en `trades` (`payment_reference`, `price_override`, `manager_comments`, `rejection_reason`, `cancel_reason`, `registered_at`, `decided_at`) y la tabla `document_counters`. También en `schema.sql` y `seed.sql` | Guardar el pago, el precio negociado, los motivos y las fechas de cada paso, y dar números de contrato y recibo | El flujo 6 no tenía dónde guardarlos. La migración arranca los contadores después de los números que ya existen (`CT-2026-0002`, `RC-2026-0002`) para no repetirlos |
+| `domain/tradeStateMachine.ts` | Única regla de qué cambios de estado valen, para la operación y para el auto (D1); si no vale, 409 | Que ninguna acción cambie un estado "a mano" |
+| `services/counter.service.ts` | Siguiente número `CT-AAAA-NNNN` / `RC-AAAA-NNNN` dentro de la transacción, con `LAST_INSERT_ID(last_number + 1)` | Dos documentos nunca comparten número y un rollback no gasta el número (D4) |
+| `services/contract.service.ts` (con `pdfkit`) | Contrato en PDF con datos del cliente, del auto y de la operación; límite de 5 s; regenerar conserva el número; descarga privada desde `storage/contracts/` | US-18. Si el PDF falla, se revierte el registro y responde 503 (D6) |
+| `services/tradeClosing.service.ts`, `repositories/tradeClosing.repository.ts`, `controllers/tradeClosing.controller.ts`, `validators/tradeClosing.ts` | Registrar, aprobar, rechazar, devolver y cancelar; lista y revisión completa | US-17 y US-19. Cada acción bloquea la operación (`FOR UPDATE`) y cambia el estado con un `UPDATE … WHERE status = ?` (D11) |
+| Mínimo del flujo 5: `POST /trades/:id/inspection`, `PATCH /trades/:id/documents`, `PATCH /trades/:id/appointment/complete` | Registrar la inspección, marcar documentos y marcar la cita como atendida | Sin esto ninguna operación cumplía los requisitos de D2 y el flujo 6 no se podía usar desde la app |
+| `GET /trades/:id` ahora devuelve la revisión completa (lista de requisitos, inspección, contrato y recibo) | Una sola consulta para las pantallas del Empleado y del Gerente | El prompt pide ampliar la ruta del flujo 4 en lugar de crear otra |
+| `HttpError` acepta campos extra y `errorHandler` los envía | Responder `{ error, missing: [...] }` en 409 y 422 | El frontend muestra la lista completa de lo que falta |
+| Frontend: `TradeService`, `RequirementsChecklistComponent`, `ReasonDialogComponent` y 4 pantallas (`/employee/trades`, `/employee/trades/:id/register`, `/manager/approvals`, `/manager/approvals/:id`) | Hacer todo el flujo desde la app | El contrato se abre con `URL.createObjectURL`, sin `innerHTML` |
+| `tests/support/testDatabase.ts` acepta otra base (`carweb_test_<suite>`) | Que las pruebas del flujo 4 y del flujo 6 no borren la misma base a la vez | Vitest corre los archivos en paralelo |
+
+### Diferencias con el prompt del flujo 6
+
+- **Pruebas:** Vitest en lugar de Jest, como el resto del repositorio.
+- **Sesión y validación:** se usan `authenticateToken`, `requireStaff`/`requireManager` (JWT en header Bearer) y validadores escritos a mano con `rejectUnknownFields` en lugar de zod. No se agregó otra librería.
+- **Migración:** es la `006`, porque la `005` ya era la del bloqueo de login. La columna se llama `last_number` y no `last_value`, porque `LAST_VALUE` es una palabra reservada de MySQL 8.
+- **Números de las pruebas:** el seed ya tiene `CT-2026-0001/0002` y `RC-2026-0001/0002`, así que en 2026 el primero que se genera es `0003`.
+- **Rutas y textos:** las pantallas usan las rutas en inglés del proyecto (`/employee/…`, `/manager/…`). El contrato, los correos y la interfaz también van en inglés.
+- **Movimiento de inventario:** el `INSERT` en `stock_movements` está dentro de la transacción de aprobación. El servicio de refacciones del flujo 2 no acepta una conexión y usa columnas que no existen, así que no se reutilizó.
+- **Bitácora:** solo `logEvent`, sin tabla nueva (D12).
+- **Bloqueos:** se quitó el `FOR UPDATE` sobre `contracts`. Leer con bloqueo un contrato que todavía no existe toma un bloqueo de hueco, y dos registros simultáneos se trababan (deadlock). El bloqueo de la operación ya protege su contrato.
+
+### Verificación
+
+- **Backend:** `tsc` sin errores; `vitest` → **21 archivos, 243 pruebas**, todas pasan (antes eran 192).
+  - Nuevas: `tradeStateMachine.test.ts` (U6.1–U6.3), `contract.service.test.ts` (U6.4–U6.5) y `flow6.integration.test.ts` (T6.1–T6.21, más el mínimo del flujo 5, la lista y la revisión) contra MySQL real.
+  - Cobertura de los archivos del flujo 6: **95.16 % de sentencias**, 80.45 % de ramas, 99.12 % de funciones y 98.58 % de líneas. Cobertura total del backend: 79.06 %.
+- **Frontend:** `ng build` sin errores; `ng test` → **29 archivos, 123 pruebas** (antes eran 106).
+- **Migración 006:** probada sobre una copia del `schema.sql` y del `seed.sql` anteriores. Agrega las 7 columnas y deja los contadores en 2.
+- **Ejemplo:** `Documentation/ejemplo-contrato-CT-2026-0003.pdf`, generado con datos de prueba.
+
+### Pendiente
+
+- Correr `sql/migrations/006_flow6_closing.sql` en las bases de los demás integrantes.
+- El mínimo del flujo 5 no recalcula el precio después de la inspección (`pricingService.recalculateForTrade` sigue sin usarse) ni guarda fotos de la inspección.
+- No hay prueba E2E (el proyecto no tiene Playwright).
+- Las operaciones de refacciones (`spare_part_id`) se cierran en el flujo 7. Aquí responden 409.
+
+---
+
+## 2026-11-30 — Guía de estudio actualizada con el flujo 6
+
+**Ubicación:** `docs/GUIA_DE_ESTUDIO.md` (no cambia código)
+
+### Qué se hizo
+
+| Cambio | Para qué sirve | Por qué |
+| --- | --- | --- |
+| Sección 6.6 reescrita: estados, pasos, diagramas, endpoints, códigos de error, reglas D1–D12, pruebas, preguntas y huecos conocidos | Explicar el flujo 6 en la presentación | La guía decía que no estaba implementado |
+| Sección 6.5 con el mínimo del flujo 5 (cita atendida, documentos e inspección) | Saber qué existe y qué falta del flujo 5 | La guía decía que no existía |
+| Sección 8.10 nueva con 6 fichas (máquina de estados, números consecutivos, contrato, registrar y aprobar, `UPDATE` condicional, `openPdf`) y ficha de `pdfkit` en la sección 7 | Estudiar las piezas nuevas con el mismo formato | Son las más probables en las preguntas |
+| Resumen, ciclo del auto, tecnologías, arquitectura, rutas, base de datos (16 tablas), seguridad, pruebas, glosario, repaso y diferencias | Que toda la guía describa el commit `9b633cc` | Tenían datos anteriores al flujo 6 |
+| Números de línea de los archivos que cambió el flujo 6 | Que cada cita lleve al código correcto | El flujo 6 movió esas líneas |
+
+### Hallazgos anotados en la guía (no se cambió el código)
+
+- Rechazar, devolver y cancelar escriben en el log el motivo o los comentarios, que podrían traer datos personales.
+- Un Gerente puede registrar y aprobar la misma operación, y cualquier empleado puede registrar una asignada a otro.
+- Si se devuelve una compra y su cita no está `Completed`, la tarea de 72 h puede cancelarla cuando venza la reserva.
+- `manager-approvals` no tiene prueba propia.
+
+### Verificación
+
+- **Backend:** 21 archivos y 243 pruebas, todas pasan. Cobertura: 79.06 % de sentencias, 67.81 % de ramas, 89.61 % de funciones y 80.79 % de líneas.
+- **Frontend:** 29 archivos y 123 pruebas, todas pasan.
+- **Guía:** con un script se compararon los fragmentos con el código y se revisaron las citas, los 47 enlaces internos y las tablas.
+
+---
+
+## 2026-12-01 — Datos de prueba nuevos (`seed.sql`)
+
+**Ubicación:** `CarWebCode/sql/seed.sql`, `CarWebCode/sql/checks.sql`, `CarWebCode/backend/tests`, `README.md`, `docs/GUIA_DE_ESTUDIO.md`
+
+### Qué se hizo
+
+| Cambio | Para qué sirve | Por qué |
+| --- | --- | --- |
+| 1 Gerente, 1 Empleado, 50 autos, 5 refacciones, 5 movimientos, 10 citas de 4 clientes, 2 pruebas de manejo, 3 inspecciones, 3 operaciones, 2 contratos, 2 recibos y 3 desgloses | Tener más datos para la presentación | El catálogo público muestra 44 autos, en 3 páginas |
+| 3 desgloses en lugar de 5 | Cumplir `UNIQUE(trade_id)` en `price_breakdowns` | Cada operación admite un solo desglose y hay 3 operaciones |
+| Los autos 1–8 no cambian; se agregan los autos 9–50 | No romper las pruebas ni `checks.sql` | Usan esos ids. El auto 1 debe seguir siendo el único Corolla 2020 con precio base, porque una prueba calcula con él |
+| Las fechas de las citas 5–10, la prueba de manejo 2, la inspección 3 y la operación 3 se calculan al cargar la seed (`@next_monday`) | Que las citas futuras no queden vencidas, siempre en horario de atención | Las fechas fijas vencen: la cita pendiente del 2026-11-20 ya había pasado |
+| La operación 3 (auto 4) está `In progress` y solo le falta `Proof of address` | Mostrar el flujo 6 sin crear antes una solicitud | Su cita está `Completed`, así que la tarea de 72 h no la cancela |
+| Cada operación tiene una inspección posterior a su inicio; las operaciones 1 y 2 ahora tienen datos de pago y fechas de registro y decisión | Que cumplan las reglas del flujo 6 | Se guardaron antes de que existieran esas columnas. Se quitó la inspección del auto 8 para quedar en 3 |
+| Se quitó a Luis Medina (empleado 3); sus citas, operación y prueba de manejo pasaron a Ana Torres | Dejar 1 Gerente y 1 Empleado | `checks.sql` y las pruebas lo usaban y se ajustaron |
+| Conteos actualizados en `flow4.integration.test.ts`; en `flow6.integration.test.ts`, el filtro `assignedToMe` se prueba con Ana y con la Gerente | Que las pruebas coincidan con la seed | Con un empleado sin operaciones, la prueba pasaba aunque el filtro fallara |
+
+Las 9 filas de `documents` y las 2 de `document_counters` son necesarias para las operaciones y para no repetir números.
+
+### Verificación
+
+- **Backend:** `tsc` sin errores; 21 archivos y 243 pruebas, todas pasan.
+- **Base temporal (`carweb_test_seedcheck`, ya borrada):** cantidades, horarios, estados, desgloses y fechas calculadas para los 7 días de la semana. Los 21 casos de `checks.sql` dan el resultado esperado.
+
+### Pendiente
+
+- La base `carweb` de cada integrante no cambia sola. Para usar estos datos hay que borrarla y volver a ejecutar `schema.sql` y `seed.sql` (se pierden los datos agregados a mano).
+
+---
+
+## 2026-12-01 — Corrección: la página Stock movements del gerente no cargaba
+
+**Ubicación:** `CarWebCode/backend`
+
+### Qué se hizo
+
+| Cambio | Para qué sirve | Por qué |
+| --- | --- | --- |
+| `managerData.controller.ts`: la consulta usa `manager_id` y `manager_role` | Que cargue la página **Stock movements** | Pedía `staff_id` y `staff_role`, que no existen en la tabla. MySQL respondía `Unknown column 'staff_id'` y la pantalla mostraba "Could not load table data." |
+| `sparePart.repository.ts`: mismo cambio en el `INSERT` | Que el Gerente pueda registrar entradas y salidas de refacciones | Fallaba por la misma causa |
+| `tests/stockMovements.integration.test.ts` (10 pruebas, en la base `carweb_test_stock`) | Probar con MySQL real las 8 tablas del gerente y el registro de un movimiento | Las pruebas anteriores simulaban la base y no podían detectar columnas inexistentes |
+| `README.md` y `docs/GUIA_DE_ESTUDIO.md` | Que describan el código corregido y las cifras nuevas | La guía decía que esto fallaba |
+
+No cambió el esquema, así que no hace falta una migración.
+
+### Verificación
+
+- **Antes de corregir:** fallaban 3 de las 10 pruebas nuevas con `Unknown column 'staff_id'`; las otras 7 tablas cargaban bien.
+- **Después:** `tsc` sin errores; 22 archivos y 253 pruebas del backend, todas pasan. Cobertura: 79.79 % de sentencias.
+
+### Pendiente
+
+- Decidir si los Empleados pueden registrar movimientos de refacciones. La ruta los deja entrar (`requireStaff`), pero la tabla solo acepta Gerentes: MySQL rechaza el movimiento y la API responde 500. Según el esquema y la historia, debería usarse `requireManager` y ocultar el formulario a los Empleados.
+
+---
+
+## 2026-12-13 — Limpieza para la entrega final
+
+**Ubicación:** `CarWebCode/backend`, `CarWebCode/frontend` y la documentación. Rama `cleanup/final-delivery`, todavía sin commit.
+
+### Qué se hizo
+
+| Cambio | Para qué sirve | Por qué |
+| --- | --- | --- |
+| Se quitó la cobertura: `@vitest/coverage-v8`, el script `test:coverage`, la carpeta `coverage/` y sus líneas en `.gitignore` | Menos dependencias | No se usa en la entrega |
+| Se borraron `ocupocontras.js`, `controllers/ocupocontras.ts`, `postman/`, `.vitest`, `report.xml` y `resultados.txt` | — | Eran archivos sueltos o de pruebas manuales |
+| Se quitó Sequelize (`conf/sequelize.connection.ts`) | La conexión se comprueba con `SELECT 1` sobre el pool de `mysql2` | Solo se usaba para autenticar y para un `sync` sin modelos |
+| Se borraron `repositories/`: el SQL pasó a `services/` | Cada servicio es un módulo de funciones que consulta el pool directamente (controlador → servicio → MySQL) | Los repositorios solo repetían la capa de servicio |
+| Se borraron `dtos/`, `domain/` y `constants/`; los tipos y constantes pasaron a `models/` (`car`, `appointment`, `sparePart`, `testDrive`, `trade`) | Un solo lugar para las interfaces y los valores permitidos | Varios DTOs no tenían una función clara y otros estaban duplicados |
+| Validadores nuevos con `express-validator` (`validators/*.validators.ts`, más `common.ts` con las reglas compartidas). El middleware `validate.ts` responde 400 con el primer error, y los controladores leen solo los campos validados con `matchedData` | Validar las peticiones | Reemplazan a los DTOs con validación manual |
+| Se quitaron los límites de longitud (`MAX_*`) de los validadores. El SQL no se tocó | Si un valor no cabe en la columna, `errorHandler` responde 400: "A value is too long or not valid" | Lo pidió la tarea ("eliminar los constraints de las validaciones") |
+| Los errores siempre responden `{ message }`. `HttpError` es una sola clase | El frontend lee un solo campo (`apiErrorText`) | Había varios formatos de error |
+| Pruebas: se dejaron 5 archivos con 21 pruebas, sin MySQL (`tests/mockDb.ts`): login, catálogo, citas, motor de precios y máquina de estados. Se borraron las demás y todas las del frontend (`*.spec.ts`, `vitest`, `jsdom`, el target `test` de `angular.json`, `tsconfig.spec.json`) | Probar las funciones principales | La tarea pedía las pruebas mínimas |
+| Se quitaron `nodemon` y `test:watch` | — | No se usaban |
+| Se quitó `Documentation/UserStories/User/` | — | Eran las historias del lado cliente. El login del personal se mantiene |
+| Frontend: `AuthService` guarda una sola señal `session` (clave `carweb.session`), con los computed `user`, `token`, `isManager` e `isEmployee`. El interceptor (`authInterceptor`) agrega el token | Una sola fuente para la sesión | Antes había dos claves (`carweb.user` y `carweb.token`) y computed repetidos |
+| Frontend: un solo guard (`roleGuard`, que exporta `employeeGuard` y `managerGuard`) | Proteger las rutas por rol | Los dos guards eran casi iguales |
+| Frontend: se unieron servicios (de 13 a 8). `car.service` absorbió inventario y precios; `trade.service` absorbió solicitudes de compra y ofertas de venta | Menos archivos para lo mismo | Cada servicio llamaba a la misma API |
+| Frontend: funciones repetidas en `utils/` (`apiErrorText`, `addMinutes`, `dateToInput`, `isBusinessHours`) y `PHONE_PATTERN` en `models/appointment.model.ts`. Se borraron `components/card` y `environment.prod.ts` | Una sola copia de cada función | Estaban repetidas en varias páginas, o no se usaban |
+| Se quitaron endpoints que el frontend no usa: `getCarsById`, `filterCars`, `recalculateForTrade` | — | Nadie los llamaba |
+| `.env.example`: se agregaron `FRONTEND_URL` y `PHOTOS_FOLDER` | Documentar las variables opcionales | El código ya las leía |
+
+### Cambios de comportamiento (todos menores)
+
+- Los campos extra de una petición se ignoran (antes respondía 400).
+- Al modificar una cita, el cliente sigue la misma regla de fecha que al crearla: debe ser futura, a 30 días como máximo y en horario de atención.
+- El teléfono acepta entre 7 y 15 caracteres en todas las pantallas.
+- Los motivos (por ejemplo, al rechazar) ya no exigen entre 10 y 500 caracteres en el backend.
+- La clave de la sesión cambió, así que quien tenía la sesión abierta tiene que volver a entrar una vez.
+- Los correos se registran en la terminal (`mail.sent`, con el correo enmascarado). Ya antes no se enviaban de verdad.
+
+### Verificación
+
+- `tsc` del backend y de `tests/` sin errores; `npm test`: 5 archivos y 21 pruebas, todas pasan.
+- `ng build` del frontend sin errores.
+- Prueba manual contra la base real `carweb`. Respondieron como se esperaba: el login (Gerente, Empleado y credenciales malas), el catálogo, la búsqueda, el detalle (y 404 o 400 con ids malos), la cotización, los horarios, la estimación de venta, el inventario (200 para el Gerente, 403 para el Empleado, 401 sin token), las citas, las pruebas de manejo, las refacciones, las operaciones (lista, revisión y filtros), el personal, el perfil, los datos del gerente, los tokens de cliente inválidos y una ruta inexistente.
+- **Líneas de código** (`.ts`, `.html`, `.scss`):
+
+  | Carpeta | Antes | Después |
+  | --- | --- | --- |
+  | `backend/src` | 7,218 líneas en 80 archivos | 3,859 en 56 |
+  | `backend/tests` | 3,332 en 22 | 237 en 7 |
+  | `frontend/src` | 9,339 en 140 | 6,764 en 101 |
+  | **Total** | **19,889** | **10,860 (−45 %)** |
+
+### Documentación actualizada después de la limpieza
+
+| Qué | Uso | Por qué |
+| --- | --- | --- |
+| `docs/GUIA_DE_ESTUDIO.md` se reescribió para el código limpio: rutas de archivo, números de línea, diagramas y fragmentos de código de las secciones 2 a 13. Las fichas de funciones usan los nombres nuevos (`staffOnly`/`managerOnly`, `login`, `createAppointment`, `requestPurchase`, `createSaleOffer`, `sendMail`, `generateContract`, `registerTrade`/`approveTrade`, etc.), la sección de pruebas describe las 21 pruebas actuales y el glosario quita DTO, repositorio, cola de correos y cobertura | Estudiar y defender el proyecto en la presentación final con referencias que sí existen | La guía describía el código anterior (repositorios, DTO, Sequelize, `LogMailer`, 253 pruebas) y sus referencias ya no apuntaban a nada |
+| Se borró `CarWebCode/frontend/README.md` | — | Era la plantilla de Angular CLI; las instrucciones del proyecto están en el `README.md` principal |
+
+### Pendiente
+
+- Nada de esta limpieza. Los cambios siguen sin commit en la rama `cleanup/final-delivery`.

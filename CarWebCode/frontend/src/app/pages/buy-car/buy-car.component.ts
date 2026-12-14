@@ -2,28 +2,22 @@ import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { rxResource, toSignal } from '@angular/core/rxjs-interop';
-import { AbstractControl, FormBuilder, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
+import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
 import { PriceBreakdownComponent } from '../../components/price-breakdown/price-breakdown.component';
 import { SiteFooterComponent } from '../../components/site-footer/site-footer.component';
 import { SiteHeaderComponent } from '../../components/site-header/site-header.component';
+import { PHONE_PATTERN } from '../../models/appointment.model';
 import { PAYMENT_METHODS, PaymentMethod } from '../../models/price-breakdown.model';
 import { PurchaseRequestResponse } from '../../models/purchase-request.model';
 import { manageLink } from '../../services/appointment.service';
 import { CarService } from '../../services/car.service';
-import { PricingService } from '../../services/pricing.service';
-import { PurchaseRequestService } from '../../services/purchase-request.service';
+import { TradeService } from '../../services/trade.service';
 import { sqlToDate } from '../../utils/datetime';
 import { apiErrorText } from '../../utils/http-error';
 
-export const CAR_TAKEN_MESSAGE = 'This car was just reserved by someone else.';
-
-/** 10 to 15 digits; spaces, dashes, parentheses and a leading + are allowed (same rule as the API). */
-export function phoneValidator(control: AbstractControl<string | null>): ValidationErrors | null {
-  const digits = (control.value ?? '').replace(/[\s\-()]/g, '').replace(/^\+/, '');
-  return /^\d{10,15}$/.test(digits) ? null : { phone: true };
-}
+const CAR_TAKEN_MESSAGE = 'This car was just reserved by someone else.';
 
 /**
  * US-09 Request to buy a car: choose how to pay (the API recalculates the breakdown on
@@ -39,8 +33,7 @@ export function phoneValidator(control: AbstractControl<string | null>): Validat
 export class BuyCarComponent {
   private readonly fb = inject(FormBuilder);
   private readonly cars = inject(CarService);
-  private readonly pricing = inject(PricingService);
-  private readonly purchaseRequests = inject(PurchaseRequestService);
+  private readonly trades = inject(TradeService);
 
   /** Route parameter (withComponentInputBinding). */
   readonly id = input.required<string>();
@@ -52,7 +45,7 @@ export class BuyCarComponent {
     paymentMethod: this.fb.nonNullable.control<PaymentMethod>('Cash'),
     appointmentDatetime: ['', Validators.required],
     clientName: ['', [Validators.required, Validators.minLength(2), Validators.maxLength(100)]],
-    clientPhone: ['', [Validators.required, phoneValidator]],
+    clientPhone: ['', [Validators.required, Validators.pattern(PHONE_PATTERN)]],
     clientEmail: ['', [Validators.required, Validators.email, Validators.maxLength(255)]],
   });
 
@@ -68,12 +61,12 @@ export class BuyCarComponent {
   /** Asked again to the API whenever the payment method changes. */
   protected readonly quote = rxResource({
     params: () => ({ carId: this.carId(), paymentMethod: this.paymentMethod() }),
-    stream: ({ params }) => this.pricing.quote(params.carId, params.paymentMethod),
+    stream: ({ params }) => this.cars.quote(params.carId, params.paymentMethod),
   });
 
   protected readonly slots = rxResource({
     params: () => this.carId(),
-    stream: ({ params }) => this.purchaseRequests.slots(params),
+    stream: ({ params }) => this.trades.purchaseSlots(params),
   });
 
   protected readonly busy = signal(false);
@@ -99,9 +92,9 @@ export class BuyCarComponent {
     }
     this.busy.set(true);
     this.error.set(null);
-    this.purchaseRequests
+    this.trades
       // No price is sent: the API calculates it.
-      .create({ carId: this.carId(), ...this.form.getRawValue() })
+      .createPurchaseRequest({ carId: this.carId(), ...this.form.getRawValue() })
       .pipe(finalize(() => this.busy.set(false)))
       .subscribe({
         next: (result) => this.result.set(result),

@@ -11,7 +11,7 @@ import {
   StaffAppointmentList,
   StatusAction,
 } from '../models/appointment.model';
-import { AuthService } from './auth.service';
+import { CancelRequestResponse, CustomerRequest } from '../models/trade-request.model';
 
 interface OkResponse {
   ok: boolean;
@@ -21,7 +21,6 @@ interface OkResponse {
 @Injectable({ providedIn: 'root' })
 export class AppointmentService {
   private readonly http = inject(HttpClient);
-  private readonly auth = inject(AuthService);
   private readonly baseUrl = `${environment.apiUrl}/appointments`;
 
   /** `carId` is optional only for a "Sale evaluation". */
@@ -35,7 +34,7 @@ export class AppointmentService {
 
   listAll(): Observable<StaffAppointment[]> {
     return this.http
-      .get<StaffAppointmentList>(this.baseUrl, { headers: this.staffHeaders() })
+      .get<StaffAppointmentList>(this.baseUrl)
       .pipe(map((response) => response.data));
   }
 
@@ -43,8 +42,7 @@ export class AppointmentService {
   updateStatus(id: number, status: StatusAction, reason?: string): Observable<OkResponse> {
     return this.http.patch<OkResponse>(
       `${this.baseUrl}/${id}/status`,
-      reason ? { status, reason } : { status },
-      { headers: this.staffHeaders() },
+      reason ? { status, reason } : { status }
     );
   }
 
@@ -52,8 +50,7 @@ export class AppointmentService {
   reschedule(id: number, appointmentDatetime: string): Observable<OkResponse> {
     return this.http.patch<OkResponse>(
       `${this.baseUrl}/${id}/reschedule`,
-      { appointmentDatetime },
-      { headers: this.staffHeaders() },
+      { appointmentDatetime }
     );
   }
 
@@ -78,8 +75,16 @@ export class AppointmentService {
     });
   }
 
-  private staffHeaders(): HttpHeaders {
-    return new HttpHeaders({ Authorization: `Bearer ${this.auth.token() ?? ''}` });
+  /** The purchase or sale request created with the appointment. */
+  getRequest(id: number, token: string): Observable<CustomerRequest> {
+    return this.http.get<CustomerRequest>(`${this.baseUrl}/${id}/request`, {
+      headers: new HttpHeaders({ 'X-Manage-Token': token }),
+    });
+  }
+
+  /** Cancels the request and its appointment; a reserved car goes back to the catalog. */
+  cancelRequest(id: number, token: string): Observable<CancelRequestResponse> {
+    return this.http.patch<CancelRequestResponse>(`${this.baseUrl}/${id}/request/cancel`, { token, confirm: true });
   }
 }
 

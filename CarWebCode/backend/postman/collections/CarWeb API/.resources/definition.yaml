@@ -1,6 +1,0 @@
-$kind: collection
-name: CarWeb API
-description: Collection of endpoints for the CarWeb API.
-variables:
-  - key: baseUrl
-    value: 'http://localhost:3000'

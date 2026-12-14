@@ -1,9 +1,9 @@
-import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
-import { AuthService, isEmployeeRole, isManagerRole } from '../../services/auth.service';
+import { AuthService } from '../../services/auth.service';
+import { apiErrorText } from '../../utils/http-error';
 
 @Component({
   selector: 'app-login',
@@ -37,20 +37,10 @@ export class LoginComponent {
           this.isSuccess.set(true);
           this.message.set(response.message || 'Login successful.');
           this.password = '';
-          const role = response.user?.role;
-          this.router.navigate([
-            isManagerRole(role) ? '/manager' : isEmployeeRole(role) ? '/employee' : '/',
-          ]);
+          this.router.navigate([this.auth.isManager() ? '/manager' : this.auth.isEmployee() ? '/employee' : '/']);
         },
-        error: (error: unknown) => this.message.set(errorText(error)),
+        error: (error: unknown) => this.message.set(apiErrorText(error, 'Could not log in.')),
       });
   }
 }
 
-function errorText(error: unknown): string {
-  if (error instanceof HttpErrorResponse) {
-    if (error.status === 0) return 'Could not connect to the server.';
-    if (typeof error.error?.message === 'string') return error.error.message;
-  }
-  return 'Could not log in.';
-}

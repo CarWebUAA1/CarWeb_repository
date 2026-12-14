@@ -1,7 +1,7 @@
 import { Component, computed, input, output, signal } from '@angular/core';
 
-export const REASON_MIN = 10;
-export const REASON_MAX = 500;
+const REASON_MIN = 10;
+const REASON_MAX = 500;
 
 /**
  * Asks for a reason or comments (10 to 500 characters) before rejecting, returning or

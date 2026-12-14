@@ -1,5 +1,7 @@
 
+import { PHONE_PATTERN } from '../../models/appointment.model';
 import { Component, input, output } from '@angular/core';
+import { dateToInput, isBusinessHours } from '../../utils/datetime';
 import {
   FormBuilder,
   ReactiveFormsModule,
@@ -15,31 +17,9 @@ export class AppointmentModalComponent {
 
   private readonly fb = new FormBuilder();
 
-  // Minimum date and time allowed for an appointment.
-  readonly minDateTime = this.getCurrentDateTime();
-
-  // Maximum date and time allowed for an appointment.
-  readonly maxDateTime = this.getDateTimeAfterDays(30);
-
-  private getDateTimeAfterDays(days: number): string {
-    const date = new Date();
-    date.setDate(date.getDate() + days);
-
-    const offset = date.getTimezoneOffset() * 60000;
-
-  return new Date(date.getTime() - offset)
-    .toISOString()
-    .slice(0, 16);
-}
-
-  private getCurrentDateTime(): string {
-    const now = new Date();
-    const offset = now.getTimezoneOffset() * 60000;
-
-  return new Date(now.getTime() - offset)
-    .toISOString()
-    .slice(0, 16);
-}
+  // Earliest and latest date and time allowed for an appointment (the next 30 days).
+  readonly minDateTime = dateToInput(new Date());
+  readonly maxDateTime = dateToInput(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000));
 
   // Selected vehicle information.
   readonly car = input.required<{
@@ -73,7 +53,7 @@ export class AppointmentModalComponent {
 
     clientPhone: ['', [
       Validators.required,
-      Validators.pattern(/^[0-9+\-()\s]{7,15}$/)
+      Validators.pattern(PHONE_PATTERN)
     ]],
 
     clientEmail: ['', [
@@ -94,25 +74,6 @@ export class AppointmentModalComponent {
   closeModal(): void {
     this.closed.emit();
   }
-  // Checks whether the selected date and time are within business hours.
-  private isBusinessHours(date: Date): boolean {
-    const day = date.getDay();
-    const minutes = date.getHours() * 60 + date.getMinutes();
-
-    // Sunday: no service.
-    if (day === 0) {
-      return false;
-    }
-
-    // Saturday: 9:00 AM to 3:00 PM.
-    if (day === 6) {
-      return minutes >= 540 && minutes <= 900;
-    }
-
-    // Monday to Friday: 9:00 AM to 5:00 PM.
-    return minutes >= 540 && minutes <= 1020;
-    }
-
   submitAppointment(): void {
     if (this.appointmentForm.invalid) {
       this.appointmentForm.markAllAsTouched();
@@ -139,7 +100,7 @@ export class AppointmentModalComponent {
     return;
   }
 
-  if (!this.isBusinessHours(appointmentDate)) {
+  if (!isBusinessHours(appointmentDate)) {
     this.appointmentForm.controls.appointmentDatetime.setErrors({
       businessHours: true
     });

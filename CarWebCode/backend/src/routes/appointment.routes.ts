@@ -1,22 +1,20 @@
 import { Router } from "express";
-import type { AppointmentController } from "../controllers/appointment.controller.js";
-import {
-  authenticateToken,
-  requireStaff
-} from "../middlewares/auth.middleware.js";
+import * as appointments from "../controllers/appointment.controller.js";
+import { staffOnly } from "../middlewares/auth.middleware.js";
+import * as rules from "../validators/appointment.validators.js";
 
-export function createAppointmentRouter(
-  controller: AppointmentController
-): Router {
-  const router = Router();
+const router = Router();
 
-  router.post("/", controller.create);
+router.post("/", rules.createAppointmentRules, appointments.createAppointment);
 
-  router.get("/", authenticateToken, requireStaff, controller.listAll);
+// Staff
+router.get("/", ...staffOnly, appointments.listAppointments);
+router.patch("/:id/status", ...staffOnly, rules.statusRules, appointments.updateStatus);
+router.patch("/:id/reschedule", ...staffOnly, rules.rescheduleRules, appointments.reschedule);
 
-  router.patch("/:id/status", authenticateToken, requireStaff, controller.updateStatus);
-  
-  router.patch("/:id/reschedule", authenticateToken, requireStaff, controller.reschedule);
-  
-  return router;
-}
+// Customer: every call proves ownership with the token of the "manage your appointment" link.
+router.get("/:id/manage", rules.manageRules, appointments.getManaged);
+router.patch("/:id/modify", rules.modifyRules, appointments.modify);
+router.patch("/:id/cancel", rules.cancelRules, appointments.cancel);
+
+export default router;

@@ -5,6 +5,7 @@ import { finalize } from 'rxjs';
 import type { StaffMember } from '../../models/user.model';
 import { AuthService } from '../../services/auth.service';
 import { UserService } from '../../services/user.service';
+import { apiErrorText } from '../../utils/http-error';
 
 @Component({
   selector: 'app-employee-profile',
@@ -42,8 +43,8 @@ export class EmployeeProfileComponent implements OnInit {
           password: '',
         });
       },
-      error: (error: { error?: { message?: string } }) => {
-        this.message.set(error.error?.message ?? 'Could not load profile.');
+      error: (error: unknown) => {
+        this.message.set(apiErrorText(error, 'Could not load profile.'));
         this.messageType.set('error');
       },
     });
@@ -73,8 +74,8 @@ export class EmployeeProfileComponent implements OnInit {
         }
         this.profileForm.controls.password.reset('');
       },
-      error: (error: { error?: { message?: string } }) => {
-        this.message.set(error.error?.message ?? 'Could not update profile.');
+      error: (error: unknown) => {
+        this.message.set(apiErrorText(error, 'Could not update profile.'));
         this.messageType.set('error');
       },
     });

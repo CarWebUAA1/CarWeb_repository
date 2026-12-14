@@ -38,3 +38,10 @@ export function isBusinessHours(date: Date): boolean {
   if (day === 6) return minutes >= 540 && minutes <= 900;
   return minutes >= 540 && minutes <= 1020;
 }
+
+/** Adds minutes to a "YYYY-MM-DDTHH:mm" value, in local time. */
+export function addMinutes(value: string, minutes: number): string {
+  const date = new Date(value);
+  date.setMinutes(date.getMinutes() + minutes);
+  return dateToInput(date);
+}

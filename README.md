@@ -13,7 +13,7 @@
    - **DBeaver:** Nueva conexión → **MySQL**, con el campo *Database* vacío.
 2. Ejecuta los scripts completos, en este orden (el primero crea la base `carweb`):
    1. `CarWebCode/sql/schema.sql`: crea la base y las 16 tablas.
-   2. `CarWebCode/sql/seed.sql`: carga datos de prueba. Los usuarios del personal entran con la contraseña de desarrollo `DevPassword123!` (por ejemplo, `ana.torres@carweb.test`).
+   2. `CarWebCode/sql/seed.sql`: carga datos de prueba. Los usuarios del personal entran con la contraseña de desarrollo `DevPassword123!` (`maria.lopez@carweb.test` es Gerente y `ana.torres@carweb.test`, Empleado). Incluye 50 autos, 10 citas de 4 clientes y 3 operaciones; las citas futuras usan fechas calculadas al ejecutar el archivo.
 
    | Cliente | Abrir el script | Ejecutarlo completo |
    |---|---|---|
@@ -124,9 +124,8 @@ Los correos todavía no se envían de verdad: aparecen en la terminal del backen
 
 ```bash
 cd CarWebCode/backend && npm test
-cd CarWebCode/frontend && npm test
 ```
 
-- **En Windows, corre las pruebas del backend desde PowerShell o CMD.** En Git Bash fallan todas por la ruta `d:` en minúscula.
-- **Las pruebas de integración de los flujos 4 y 6 usan MySQL real.** Toman los datos de conexión de tu `.env` y crean sus propias bases, `carweb_test` y `carweb_test_flow6`, que borran y vuelven a crear en cada corrida. Tu base `carweb` nunca se toca. El usuario de MySQL necesita permiso para crear y borrar bases (`root` lo tiene). Si MySQL no está encendido, esas pruebas se saltan con un aviso, en vez de fallar.
-- **Cobertura:** `npm run test:coverage` en `CarWebCode/backend`. El reporte queda en `coverage/`, que Git ignora.
+- **En Windows, corre las pruebas desde PowerShell o CMD.** En Git Bash fallan todas por la ruta `d:` en minúscula.
+- Son 5 archivos y 21 pruebas de las funciones principales: inicio de sesión, catálogo de autos, citas, motor de precios y máquina de estados de las operaciones. **No necesitan MySQL**: la base se simula con `tests/mockDb.ts`.
+- El frontend no tiene pruebas; se verifica con `ng build`.

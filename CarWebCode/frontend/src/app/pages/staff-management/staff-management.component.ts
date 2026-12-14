@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
 import type { StaffDetailsRequest, StaffMember } from '../../models/user.model';
 import { UserService } from '../../services/user.service';
+import { apiErrorText } from '../../utils/http-error';
 
 @Component({
   selector: 'app-staff-management',
@@ -129,8 +130,8 @@ export class StaffManagementComponent implements OnInit {
         this.creating.set(false);
         this.editing.set(false);
       },
-      error: (error: { error?: { message?: string } }) => {
-        this.message.set(error.error?.message ?? 'Could not save staff details.');
+      error: (error: unknown) => {
+        this.message.set(apiErrorText(error, 'Could not save staff details.'));
         this.messageType.set('error');
       },
     });
@@ -155,8 +156,8 @@ export class StaffManagementComponent implements OnInit {
         this.messageType.set('success');
         this.loadStaff();
       },
-      error: (error: { error?: { message?: string } }) => {
-        this.message.set(error.error?.message ?? 'Could not deactivate the staff member.');
+      error: (error: unknown) => {
+        this.message.set(apiErrorText(error, 'Could not deactivate the staff member.'));
         this.messageType.set('error');
       },
     });
@@ -181,8 +182,8 @@ export class StaffManagementComponent implements OnInit {
             this.messageType.set('success');
           }
         },
-        error: (error: { error?: { message?: string } }) => {
-          this.message.set(error.error?.message ?? 'Could not load staff.');
+        error: (error: unknown) => {
+          this.message.set(apiErrorText(error, 'Could not load staff.'));
           this.messageType.set('error');
         },
       });
