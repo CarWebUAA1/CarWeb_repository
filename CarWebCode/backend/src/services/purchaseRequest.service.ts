@@ -1,128 +1,99 @@
-import type { Pool } from "mysql2/promise";
-import {
-  ConflictError,
-  NotFoundError,
-  ServiceUnavailableError,
-  UnprocessableEntityError,
-} from "../errors/HttpError.js";
-import { REQUIRED_DOCUMENTS, type MySqlTradeRepository } from "../repositories/trade.repository.js";
-import { logEvent } from "../utils/logger.js";
+import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
+import { pool } from "../conf/dbConnection.js";
+import { HttpError } from "../errors/HttpError.js";
+import { REQUIRED_DOCUMENTS, type PaymentMethod } from "../models/trade.model.js";
+import { logEvent, sendMail } from "../utils/logger.js";
 import { createManageToken, manageLink } from "../utils/manageToken.js";
 import { businessSlots, toSqlDatetime } from "../utils/schedule.js";
 import { isDuplicateEntry, withTransaction } from "../utils/transaction.js";
-import type { PurchaseRequestInput } from "../validators/purchaseRequest.js";
-import { enqueueMail } from "./mailer.js";
-import type { PaymentMethod, PriceBreakdown } from "./pricing.engine.js";
-import type { PricingService } from "./pricing.service.js";
+import { quoteCar, saveBreakdown } from "./pricing.service.js";
+import {
+  countActiveTrades,
+  findTradeDetails,
+  insertTrade,
+  MAX_ACTIVE_TRADES_PER_CLIENT,
+  notifyStaff,
+  pickEmployee,
+  TOO_MANY_TRADES,
+} from "./trade.service.js";
 
-/** D7: a customer (one email) can have at most this many active trades. */
-export const MAX_ACTIVE_TRADES_PER_CLIENT = 3;
-export const RESERVATION_HOURS = 72;
+// US-09 Request to buy a car.
 
-export const MSG_CAR_TAKEN = "This car was just reserved by someone else.";
-export const MSG_SLOT_TAKEN = "That time is no longer available, please choose another one.";
+const RESERVATION_HOURS = 72;
+const CAR_TAKEN = "This car was just reserved by someone else.";
+const SLOT_TAKEN = "That time is no longer available, please choose another one.";
 
-export interface PurchaseRequestResult {
-  tradeId: number;
-  appointmentId: number;
-  status: string;
-  reservedUntil: string;
-  appointmentDatetime: string;
+export interface PurchaseRequestInput {
+  carId: number;
   paymentMethod: PaymentMethod;
-  car: { carId: number; brand: string; model: string; year: number };
-  breakdown: PriceBreakdown;
-  documents: string[];
-  /** Token of the "manage your request" link (the database keeps only its hash). */
-  manageToken: string;
+  clientName: string;
+  clientPhone: string;
+  clientEmail: string;
+  appointmentDatetime: string;
 }
 
-type Trades = Pick<
-  MySqlTradeRepository,
-  | "countActiveTradesByEmail"
-  | "carStatus"
-  | "takenCarSlots"
-  | "isWithin72Hours"
-  | "isSlotTaken"
-  | "reserveCar"
-  | "pickEmployee"
-  | "insertAppointment"
-  | "insertTrade"
-  | "insertDocuments"
-  | "notifyStaff"
-  | "findTradeDetails"
->;
+/** D3: free appointment times for a car between now and the end of the 72-hour reservation. */
+export async function freeSlots(carId: number): Promise<string[]> {
+  const [cars] = await pool.execute<RowDataPacket[]>("SELECT status FROM cars WHERE car_id = ?", [carId]);
+  if (cars[0]?.["status"] !== "Available") throw new HttpError(404, "Car not found or not available");
+  const now = new Date();
+  const until = new Date(now.getTime() + RESERVATION_HOURS * 60 * 60 * 1000);
+  const [rows] = await pool.execute<RowDataPacket[]>(
+    `SELECT DATE_FORMAT(appointment_datetime, '%Y-%m-%d %H:%i:%s') AS slot FROM appointments
+      WHERE car_id = ? AND status IN ('Pending', 'Confirmed') AND appointment_datetime BETWEEN ? AND ?`,
+    [carId, toSqlDatetime(now), toSqlDatetime(until)],
+  );
+  const taken = new Set(rows.map((r) => String(r["slot"])));
+  return businessSlots(now, until).map(toSqlDatetime).filter((slot) => !taken.has(slot));
+}
 
-/** US-09 Request to buy a car. */
-export class PurchaseRequestService {
-  constructor(
-    private readonly pool: Pool,
-    private readonly trades: Trades,
-    private readonly pricing: Pick<PricingService, "quoteCar" | "saveBreakdown">,
-    private readonly clock: () => Date = () => new Date(),
-  ) {}
+/** Reserves the car for 72 hours and creates the appointment, the trade, its breakdown and paperwork. */
+export async function requestPurchase(input: PurchaseRequestInput) {
+  if ((await countActiveTrades(input.clientEmail)) >= MAX_ACTIVE_TRADES_PER_CLIENT) throw new HttpError(409, TOO_MANY_TRADES);
 
-  /** Price of a catalog car for a payment method (nothing is saved). */
-  quote(carId: number, paymentMethod: PaymentMethod): Promise<PriceBreakdown> {
-    return this.pricing.quoteCar(carId, paymentMethod);
-  }
+  const { token, hash } = createManageToken();
+  let result;
+  try {
+    result = await withTransaction(async (conn) => {
+      // The price is always calculated here (404 if the car is not Available, 422 without a base price).
+      const breakdown = await quoteCar(input.carId, input.paymentMethod, conn);
 
-  /** D3: free appointment times for a car between now and the end of the 72-hour reservation. */
-  async freeSlots(carId: number): Promise<string[]> {
-    if ((await this.trades.carStatus(carId)) !== "Available") {
-      throw new NotFoundError("Car not found or not available");
-    }
-    const now = this.clock();
-    const until = new Date(now.getTime() + RESERVATION_HOURS * 60 * 60 * 1000);
-    const taken = new Set(await this.trades.takenCarSlots(carId, toSqlDatetime(now), toSqlDatetime(until)));
-    return businessSlots(now, until)
-      .map(toSqlDatetime)
-      .filter((slot) => !taken.has(slot));
-  }
-
-  async requestPurchase(input: PurchaseRequestInput): Promise<PurchaseRequestResult> {
-    if ((await this.trades.countActiveTradesByEmail(input.clientEmail)) >= MAX_ACTIVE_TRADES_PER_CLIENT) {
-      throw new ConflictError(
-        `You already have ${MAX_ACTIVE_TRADES_PER_CLIENT} requests in progress. Finish or cancel one before starting another.`,
+      const [inside] = await conn.execute<RowDataPacket[]>(
+        `SELECT (? > NOW() AND ? <= NOW() + INTERVAL ${RESERVATION_HOURS} HOUR) AS inside`,
+        [input.appointmentDatetime, input.appointmentDatetime],
       );
-    }
+      if (Number(inside[0]?.["inside"]) !== 1) {
+        throw new HttpError(422, `The appointment must be within the next ${RESERVATION_HOURS} hours, while the car stays reserved for you.`);
+      }
+      // ONE conditional update: if another customer got the car first, 0 rows change.
+      // It also locks the car's row, so requests for the same car go one at a time from here.
+      const [reserved] = await conn.execute<ResultSetHeader>(
+        "UPDATE cars SET status = 'Reserved' WHERE car_id = ? AND status = 'Available'",
+        [input.carId],
+      );
+      if (reserved.affectedRows !== 1) throw new HttpError(409, CAR_TAKEN);
 
-    const { token, hash } = createManageToken();
-    let result: Omit<PurchaseRequestResult, "manageToken"> & { employee: { staffId: number; name: string; email: string } };
-    try {
-      result = await withTransaction(this.pool, async (conn) => {
-        // The price is always calculated here (404 if the car is not Available, 422 without a base price).
-        const breakdown = await this.pricing.quoteCar(input.carId, input.paymentMethod, conn);
+      // Same rules as the appointment flow: the customer, or the car, already has an active appointment then.
+      const [taken] = await conn.execute<RowDataPacket[]>(
+        `SELECT appointment_id FROM appointments
+          WHERE appointment_datetime = ? AND status IN ('Pending', 'Confirmed')
+            AND (LOWER(client_email) = LOWER(?) OR car_id = ?)
+          LIMIT 1`,
+        [input.appointmentDatetime, input.clientEmail, input.carId],
+      );
+      if (taken.length > 0) throw new HttpError(409, SLOT_TAKEN);
 
-        if (!(await this.trades.isWithin72Hours(conn, input.appointmentDatetime))) {
-          throw new UnprocessableEntityError(
-            `The appointment must be within the next ${RESERVATION_HOURS} hours, while the car stays reserved for you.`,
-          );
-        }
-        // ONE conditional update: if another customer got the car first, 0 rows change.
-        // It also locks the car's row, so requests for the same car go one at a time from here.
-        if (!(await this.trades.reserveCar(conn, input.carId))) {
-          throw new ConflictError(MSG_CAR_TAKEN);
-        }
-        if (await this.trades.isSlotTaken(conn, input.clientEmail, input.carId, input.appointmentDatetime)) {
-          throw new ConflictError(MSG_SLOT_TAKEN);
-        }
-
-        const employee = await this.trades.pickEmployee(conn);
-        if (!employee) {
-          throw new ServiceUnavailableError("There are no employees available to take your request right now.");
-        }
-
-        const appointmentId = await this.trades.insertAppointment(conn, {
-          clientName: input.clientName,
-          clientPhone: input.clientPhone,
-          clientEmail: input.clientEmail,
-          manageTokenHash: hash,
-          carId: input.carId,
-          employeeId: employee.staffId,
-          appointmentType: "Purchase",
-          appointmentDatetime: input.appointmentDatetime,
-        });
-        const tradeId = await this.trades.insertTrade(conn, {
+      const employee = await pickEmployee(conn);
+      const [appointment] = await conn.execute<ResultSetHeader>(
+        `INSERT INTO appointments
+           (client_name, client_phone, client_email, manage_token_hash, car_id, employee_id, appointment_type, appointment_datetime)
+         VALUES (?, ?, ?, ?, ?, ?, 'Purchase', ?)`,
+        [input.clientName, input.clientPhone, input.clientEmail, hash, input.carId, employee.staffId, input.appointmentDatetime],
+      );
+      const appointmentId = appointment.insertId;
+      const tradeId = await insertTrade(
+        conn,
+        {
           appointmentId,
           employeeId: employee.staffId,
           carId: input.carId,
@@ -132,69 +103,63 @@ export class PurchaseRequestService {
           estimatedPrice: null,
           listingPrice: null, // D8: the car's sale_price
           reserve72Hours: true,
-        });
-        await this.pricing.saveBreakdown(tradeId, breakdown, conn);
-        await this.trades.insertDocuments(conn, tradeId, REQUIRED_DOCUMENTS.Purchase);
-        await this.trades.notifyStaff(
-          conn,
-          employee.staffId,
-          `New purchase request ${tradeId}: car ${input.carId}, appointment on ${input.appointmentDatetime}`,
-        );
+        },
+        REQUIRED_DOCUMENTS.Purchase,
+      );
+      await saveBreakdown(conn, tradeId, breakdown);
+      await notifyStaff(conn, employee.staffId, `New purchase request ${tradeId}: car ${input.carId}, appointment on ${input.appointmentDatetime}`);
 
-        const details = await this.trades.findTradeDetails(tradeId, conn);
-        if (!details) throw new Error(`Trade ${tradeId} was not found after inserting it`);
-
-        return {
-          tradeId,
-          appointmentId,
-          status: details.status,
-          reservedUntil: details.reservedUntil ?? "",
-          appointmentDatetime: details.appointment.appointmentDatetime,
-          paymentMethod: input.paymentMethod,
-          car: { carId: details.car.carId, brand: details.car.brand, model: details.car.model, year: details.car.year },
-          breakdown,
-          documents: REQUIRED_DOCUMENTS.Purchase,
-          employee,
-        };
-      });
-    } catch (error) {
-      // Second barriers: the UNIQUE key of active trades per car, and the customer's appointment times.
-      if (isDuplicateEntry(error, "uq_appointments_client_email_datetime")) throw new ConflictError(MSG_SLOT_TAKEN);
-      if (isDuplicateEntry(error)) throw new ConflictError(MSG_CAR_TAKEN);
-      throw error;
-    }
-
-    // Only after the commit: emails never undo or delay the request.
-    const { employee, ...response } = result;
-    const carName = `${response.car.brand} ${response.car.model} ${response.car.year}`;
-    enqueueMail({
-      to: input.clientEmail,
-      subject: `Your purchase request for the ${carName}`,
-      text: [
-        `Hello ${input.clientName},`,
-        "",
-        `We reserved the ${carName} for you until ${response.reservedUntil}.`,
-        `Final price: $${response.breakdown.finalPrice.toLocaleString("en-US", { minimumFractionDigits: 2 })} MXN (${input.paymentMethod}).`,
-        `Your appointment: ${response.appointmentDatetime}.`,
-        `Please bring: ${response.documents.join(", ")}.`,
-        "",
-        `See or cancel your request: ${manageLink(response.appointmentId, token)}`,
-        "",
-        "CarWeb",
-      ].join("\n"),
+      const details = await findTradeDetails(tradeId, conn);
+      if (!details) throw new Error(`Trade ${tradeId} was not found after inserting it`);
+      return {
+        tradeId,
+        appointmentId,
+        status: details.status,
+        reservedUntil: details.reservedUntil ?? "",
+        appointmentDatetime: details.appointment.appointmentDatetime,
+        paymentMethod: input.paymentMethod,
+        car: { carId: details.car.carId, brand: details.car.brand, model: details.car.model, year: details.car.year },
+        breakdown,
+        documents: REQUIRED_DOCUMENTS.Purchase,
+        employee,
+      };
     });
-    enqueueMail({
-      to: employee.email,
-      subject: `New purchase request ${response.tradeId}`,
-      text: `Hello ${employee.name},\n\nYou are responsible for purchase request ${response.tradeId} (car ${response.car.carId}). Appointment: ${response.appointmentDatetime}.\n\nCarWeb`,
-    });
-    logEvent("trade.purchase_requested", {
-      appointmentId: response.appointmentId,
-      tradeId: response.tradeId,
-      carId: response.car.carId,
-      price: response.breakdown.finalPrice,
-    });
-
-    return { ...response, manageToken: token };
+  } catch (error) {
+    // Second barriers: the customer's appointment times, and the UNIQUE key of active trades per car.
+    if (isDuplicateEntry(error, "uq_appointments_client_email_datetime")) throw new HttpError(409, SLOT_TAKEN);
+    if (isDuplicateEntry(error)) throw new HttpError(409, CAR_TAKEN);
+    throw error;
   }
+
+  // Only after the commit: emails never undo or delay the request.
+  const { employee, ...response } = result;
+  const carName = `${response.car.brand} ${response.car.model} ${response.car.year}`;
+  sendMail({
+    to: input.clientEmail,
+    subject: `Your purchase request for the ${carName}`,
+    text: [
+      `Hello ${input.clientName},`,
+      "",
+      `We reserved the ${carName} for you until ${response.reservedUntil}.`,
+      `Final price: $${response.breakdown.finalPrice.toLocaleString("en-US", { minimumFractionDigits: 2 })} MXN (${input.paymentMethod}).`,
+      `Your appointment: ${response.appointmentDatetime}.`,
+      `Please bring: ${response.documents.join(", ")}.`,
+      "",
+      `See or cancel your request: ${manageLink(response.appointmentId, token)}`,
+      "",
+      "CarWeb",
+    ].join("\n"),
+  });
+  sendMail({
+    to: employee.email,
+    subject: `New purchase request ${response.tradeId}`,
+    text: `Hello ${employee.name},\n\nYou are responsible for purchase request ${response.tradeId} (car ${response.car.carId}). Appointment: ${response.appointmentDatetime}.\n\nCarWeb`,
+  });
+  logEvent("trade.purchase_requested", {
+    appointmentId: response.appointmentId,
+    tradeId: response.tradeId,
+    carId: response.car.carId,
+    price: response.breakdown.finalPrice,
+  });
+  return { ...response, manageToken: token };
 }

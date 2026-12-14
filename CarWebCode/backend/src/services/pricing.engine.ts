@@ -1,54 +1,9 @@
 import { PRICING, type PricingConfig } from "../config/pricing.js";
 import { HttpError } from "../errors/HttpError.js";
-
-export type TradeType = "Purchase" | "Sale";
-export type PaymentMethod = "Cash" | "Bank transfer" | "Financing";
-export type TireCondition = "Good" | "Fair" | "Poor";
-
-export const PAYMENT_METHODS: readonly PaymentMethod[] = ["Cash", "Bank transfer", "Financing"];
-
-export interface PriceInput {
-  tradeType: TradeType;
-  basePrice: number | null;
-  year: number;
-  mileage: number;
-  tireCondition: TireCondition | null;
-  /** Damage found in the inspection (flow 5). 0 before the inspection. */
-  damageAmount: number;
-  paymentMethod: PaymentMethod | null;
-  currentYear: number;
-}
-
-export interface PriceLine {
-  concept: string;
-  amount: number;
-}
-
-export interface PriceBreakdown {
-  basePrice: number;
-  /** Negative lines that lower the price (mileage, tires, damage). */
-  adjustments: PriceLine[];
-  /** Positive amounts added to the price. */
-  charges: PriceLine[];
-  /** Positive amounts subtracted from the price. */
-  discounts: PriceLine[];
-  mileageAdjustment: number;
-  /** Tires + damage: price_breakdowns has a single column for both. */
-  damageAdjustment: number;
-  totalCharges: number;
-  totalDiscounts: number;
-  finalPrice: number;
-  isEstimate: boolean;
-  currency: string;
-}
+import type { PriceBreakdown, PriceInput, PriceLine } from "../models/trade.model.js";
 
 /** The price cannot be calculated (no base price, or the result is not positive). */
-export class PriceNotAvailableError extends HttpError {
-  constructor(message = "We cannot calculate the price of this car right now; the dealership has been notified.") {
-    super(422, message);
-    this.name = "PriceNotAvailableError";
-  }
-}
+export const PRICE_NOT_AVAILABLE = "We cannot calculate the price of this car right now; the dealership has been notified.";
 
 // Everything is calculated in cents (integers) so decimals never drift.
 const toCents = (pesos: number) => Math.round(pesos * 100);
@@ -65,7 +20,7 @@ const clean = (cents: number) => (cents === 0 ? 0 : cents);
  */
 export function calculatePrice(input: PriceInput, config: PricingConfig = PRICING): PriceBreakdown {
   if (input.basePrice === null || !Number.isFinite(input.basePrice) || input.basePrice <= 0) {
-    throw new PriceNotAvailableError();
+    throw new HttpError(422, PRICE_NOT_AVAILABLE);
   }
 
   const base = toCents(input.basePrice);
@@ -113,7 +68,7 @@ export function calculatePrice(input: PriceInput, config: PricingConfig = PRICIN
   const finalCents = base + mileageCents + damageAdjustment + totalCharges - totalDiscounts;
 
   if (finalCents <= 0) {
-    throw new PriceNotAvailableError();
+    throw new HttpError(422, PRICE_NOT_AVAILABLE);
   }
 
   const lines = (list: { concept: string; cents: number }[]): PriceLine[] =>

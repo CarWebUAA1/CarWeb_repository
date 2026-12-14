@@ -1,32 +1,13 @@
 import { Router } from "express";
-import type { SparePartController } from "../controllers/sparePart.controller.js";
+import * as spareParts from "../controllers/sparePart.controller.js";
+import { managerOnly, staffOnly } from "../middlewares/auth.middleware.js";
+import * as rules from "../validators/sparePart.validators.js";
 
-import {
-  authenticateToken,
-  requireManager,
-  requireStaff,
-} from "../middlewares/auth.middleware.ts";
+const router = Router();
 
-export function createSparePartRouter(
-  controller: SparePartController
-): Router {
+router.get("/", rules.listSparePartsRules, spareParts.list);
+router.get("/:id", rules.sparePartIdRules, spareParts.getById);
+router.post("/", ...managerOnly, rules.createSparePartRules, spareParts.create);
+router.post("/:id/stock-movements", ...staffOnly, rules.stockMovementRules, spareParts.createStockMovement);
 
-  const router = Router();
-
-  router.get("/", controller.list);
-  router.get("/:id", controller.getById);
-  router.post(
-    "/:id/stock-movements",
-    authenticateToken,
-    requireStaff,
-    controller.createStockMovement,
-  );
-  router.post(
-    "/",
-    authenticateToken,
-    requireManager,
-    controller.create
-  );
-
-  return router;
-}
+export default router;

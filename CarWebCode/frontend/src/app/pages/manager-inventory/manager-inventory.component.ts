@@ -14,7 +14,7 @@ import {
   TireCondition,
 } from '../../models/inventory.model';
 import { FUEL_TYPES, FuelType, TRANSMISSIONS, Transmission } from '../../models/sale-offer.model';
-import { InventoryService } from '../../services/inventory.service';
+import { CarService } from '../../services/car.service';
 import { apiErrorText, pillClass } from '../../utils/http-error';
 
 interface Message {
@@ -34,7 +34,7 @@ const emptyToNull = (value: string) => (value.trim() ? value.trim() : null);
 })
 export class ManagerInventoryComponent {
   private readonly fb = inject(FormBuilder);
-  private readonly inventory = inject(InventoryService);
+  private readonly carService = inject(CarService);
 
   protected readonly statuses = CAR_STATUSES;
   protected readonly tireConditions = TIRE_CONDITIONS;
@@ -46,7 +46,7 @@ export class ManagerInventoryComponent {
   protected readonly includeOutOfStock = signal(false);
   protected readonly cars = rxResource({
     params: () => this.includeOutOfStock(),
-    stream: ({ params }) => this.inventory.list(params),
+    stream: ({ params }) => this.carService.listInventory(params),
   });
 
   protected readonly search = signal('');
@@ -188,7 +188,7 @@ export class ManagerInventoryComponent {
     };
     const isNew = editing === 'new';
     this.save(
-      isNew ? this.inventory.create(car) : this.inventory.update(editing.carId, car),
+      isNew ? this.carService.createCar(car) : this.carService.updateCar(editing.carId, car),
       isNew ? `${car.brand} ${car.model} was added to the inventory.` : `Car #${editing.carId} was updated.`,
     );
   }
@@ -200,13 +200,13 @@ export class ManagerInventoryComponent {
     if (!car || price === null || price <= 0) return;
     if (this.priceBelowPurchase() && !this.confirmLowerPrice()) return;
     this.save(
-      this.inventory.updatePrice(car.carId, price, this.confirmLowerPrice()),
+      this.carService.updatePrice(car.carId, price, this.confirmLowerPrice()),
       `The sale price of car #${car.carId} was updated.`,
     );
   }
 
   remove(car: InventoryCar) {
-    this.save(this.inventory.remove(car.carId), `Car #${car.carId} was taken out of the inventory.`);
+    this.save(this.carService.removeCar(car.carId), `Car #${car.carId} was taken out of the inventory.`);
   }
 
   private save(request: Observable<unknown>, success: string) {

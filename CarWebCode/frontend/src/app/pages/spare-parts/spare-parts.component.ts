@@ -11,6 +11,7 @@ import type { CreateSparePart } from "../../models/spare-part.model";
 import { SiteHeaderComponent } from "../../components/site-header/site-header.component";
 
 import { finalize } from "rxjs";
+import { apiErrorText } from '../../utils/http-error';
 
 @Component({
   selector: "app-spare-parts",
@@ -101,11 +102,7 @@ export class SparePartsComponent {
             error
           );
 
-          this.message.set(
-            error.error?.error ||
-            error.error?.message ||
-            "Could not register spare part."
-          );
+          this.message.set(apiErrorText(error, "Could not register spare part."));
 
           this.messageType.set("error");
         }

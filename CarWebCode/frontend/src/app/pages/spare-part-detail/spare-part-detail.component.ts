@@ -1,5 +1,4 @@
 import { CurrencyPipe } from '@angular/common';
-import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
@@ -12,6 +11,7 @@ import type {
 } from '../../models/spare-part.model';
 import { AuthService } from '../../services/auth.service';
 import { SparePartService } from '../../services/spare-part.service';
+import { apiErrorText } from '../../utils/http-error';
 
 @Component({
   selector: 'app-spare-part-detail',
@@ -91,11 +91,7 @@ export class SparePartDetailComponent {
         },
         error: (error: unknown) => {
           console.error('Error recording spare part stock movement:', error);
-          this.message.set(
-            error instanceof HttpErrorResponse
-              ? error.error?.error ?? error.error?.message ?? 'Could not record stock movement.'
-              : 'Could not record stock movement.',
-          );
+          this.message.set(apiErrorText(error, 'Could not record stock movement.'));
           this.messageType.set('error');
         },
       });

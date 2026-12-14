@@ -1,5 +1,4 @@
 import { DatePipe } from '@angular/common';
-import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
@@ -8,6 +7,8 @@ import { PortalHeaderComponent } from '../../components/portal-header/portal-hea
 import { SiteFooterComponent } from '../../components/site-footer/site-footer.component';
 import { AuthService } from '../../services/auth.service';
 import { TestDriveService } from '../../services/test-drive.service';
+import { addMinutes } from '../../utils/datetime';
+import { apiErrorText } from '../../utils/http-error';
 
 /** Default length of a test drive, in minutes. */
 const DEFAULT_DURATION_MIN = 45;
@@ -81,25 +82,7 @@ export default class EmployeeTestDrivesComponent {
           this.pending.reload();
           this.upcoming.reload();
         },
-        error: (error: unknown) => this.message.set({ text: errorText(error), type: 'error' }),
+        error: (error: unknown) => this.message.set({ text: apiErrorText(error, 'Could not schedule the test drive.'), type: 'error' }),
       });
   }
-}
-
-/** Adds minutes to a "YYYY-MM-DDTHH:mm" value, in local time. */
-export function addMinutes(value: string, minutes: number): string {
-  const [date = '', time = ''] = value.split('T');
-  const [y, mo, d] = date.split('-').map(Number);
-  const [h, mi] = time.split(':').map(Number);
-  const result = new Date(y!, mo! - 1, d!, h!, mi! + minutes);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${result.getFullYear()}-${pad(result.getMonth() + 1)}-${pad(result.getDate())}T${pad(result.getHours())}:${pad(result.getMinutes())}`;
-}
-
-function errorText(error: unknown): string {
-  if (error instanceof HttpErrorResponse) {
-    if (error.status === 0) return 'Could not connect to the server.';
-    if (typeof error.error?.error === 'string') return error.error.error;
-  }
-  return 'Could not schedule the test drive.';
 }

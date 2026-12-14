@@ -1,4 +1,5 @@
 import { CurrencyPipe } from '@angular/common';
+import { PHONE_PATTERN } from '../../models/appointment.model';
 import { Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -15,13 +16,13 @@ import {
   TRANSMISSIONS,
 } from '../../models/sale-offer.model';
 import { AppointmentService, manageLink } from '../../services/appointment.service';
-import { SaleOfferService } from '../../services/sale-offer.service';
+import { TradeService } from '../../services/trade.service';
 import { dateToInput, daysFromNow, inputToSql, isBusinessHours } from '../../utils/datetime';
 import { apiErrorText } from '../../utils/http-error';
 
-export const MIN_PHOTOS = 3;
-export const MAX_PHOTOS = 10;
-export const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+const MIN_PHOTOS = 3;
+const MAX_PHOTOS = 10;
+const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 const PHOTO_TYPES = ['image/jpeg', 'image/png'];
 
 interface PhotoPreview {
@@ -30,7 +31,7 @@ interface PhotoPreview {
 }
 
 /** Checks the files picked by the customer. Returns the error to show, or null. */
-export function checkPhotos(files: { type: string; size: number }[]): string | null {
+function checkPhotos(files: { type: string; size: number }[]): string | null {
   if (files.length < MIN_PHOTOS || files.length > MAX_PHOTOS) {
     return `Choose between ${MIN_PHOTOS} and ${MAX_PHOTOS} photos.`;
   }
@@ -63,7 +64,7 @@ export class SellMyCarComponent {
   private readonly fb = inject(FormBuilder);
   private readonly router = inject(Router);
   private readonly appointments = inject(AppointmentService);
-  private readonly saleOffers = inject(SaleOfferService);
+  private readonly trades = inject(TradeService);
 
   /** Query parameters of a manage link (withComponentInputBinding). */
   readonly appointment = input<string>('');
@@ -82,7 +83,7 @@ export class SellMyCarComponent {
 
   protected readonly contactForm = this.fb.nonNullable.group({
     clientName: ['', [Validators.required, Validators.maxLength(100)]],
-    clientPhone: ['', [Validators.required, Validators.pattern(/^[0-9+\-()\s]{7,15}$/)]],
+    clientPhone: ['', [Validators.required, Validators.pattern(PHONE_PATTERN)]],
     clientEmail: ['', [Validators.required, Validators.email, Validators.maxLength(255)]],
     appointmentDatetime: ['', Validators.required],
   });
@@ -169,8 +170,8 @@ export class SellMyCarComponent {
       return;
     }
     this.start();
-    this.saleOffers
-      .estimate(this.carOffer())
+    this.trades
+      .estimateSale(this.carOffer())
       .pipe(finalize(() => this.busy.set(false)))
       .subscribe({
         next: (estimate) => this.estimate.set(estimate),
@@ -199,8 +200,8 @@ export class SellMyCarComponent {
     const token = this.manageToken();
     if (!this.canSubmit() || !id || !token) return;
     this.start();
-    this.saleOffers
-      .create({
+    this.trades
+      .createSaleOffer({
         ...this.carOffer(),
         appointmentId: id,
         token,
